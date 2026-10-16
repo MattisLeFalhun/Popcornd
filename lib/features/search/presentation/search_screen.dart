@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/network/tmdb_config.dart';
 import '../../../shared/widgets/media_poster_card.dart';
+import '../data/models/media_result.dart';
 import 'search_providers.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
@@ -24,7 +25,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final query = ref.watch(searchQueryProvider);
     final resultsAsync = ref.watch(searchResultsProvider);
+    final recommendationsAsync = ref.watch(recommendationsProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -63,54 +66,72 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             const SizedBox(height: 12),
             if (!TmdbConfig.hasApiKey) const _MissingApiKeyBanner(),
             Expanded(
-              child: switch (resultsAsync) {
-                AsyncData(:final value) when value.isEmpty =>
-                  _SearchEmptyState(hasQuery: _controller.text.isNotEmpty),
-                AsyncData(:final value) => GridView.builder(
-                    itemCount: value.length,
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      childAspectRatio: 0.55,
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                    ),
-                    itemBuilder: (context, index) {
-                      final result = value[index];
-                      return MediaPosterCard(
-                        result: result,
-                        onTap: () {
-                          context.push('/detail', extra: result);
-                        },
-                      );
-                    },
-                  ),
-                AsyncError(:final error) => _SearchErrorState(error: error),
-                _ => const Center(child: CircularProgressIndicator()),
-              },
+              child: query.trim().isEmpty
+                  ? _buildRecommendations(context, recommendationsAsync)
+                  : _buildSearchResults(context, resultsAsync),
             ),
           ],
         ),
       ),
     );
   }
-}
 
-class _SearchEmptyState extends StatelessWidget {
-  const _SearchEmptyState({required this.hasQuery});
+  Widget _buildSearchResults(
+    BuildContext context,
+    AsyncValue<List<MediaResult>> resultsAsync,
+  ) {
+    return switch (resultsAsync) {
+      AsyncData(:final value) when value.isEmpty => const Center(
+          child: Text(
+            'No results found.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      AsyncData(:final value) => _buildGrid(value),
+      AsyncError(:final error) => _SearchErrorState(error: error),
+      _ => const Center(child: CircularProgressIndicator()),
+    };
+  }
 
-  final bool hasQuery;
+  Widget _buildRecommendations(
+    BuildContext context,
+    AsyncValue<List<MediaResult>> recommendationsAsync,
+  ) {
+    return switch (recommendationsAsync) {
+      AsyncData(:final value) when value.isEmpty => const Center(
+          child: Text(
+            'Search for a movie or TV show to get started.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      AsyncData(:final value) => _buildGrid(value),
+      AsyncError(:final error) => _SearchErrorState(error: error),
+      _ => const Center(child: CircularProgressIndicator()),
+    };
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Text(
-        hasQuery ? 'No results found.' : 'Search for a movie or TV show to get started.',
-        style: Theme.of(context).textTheme.bodyMedium,
-        textAlign: TextAlign.center,
+  Widget _buildGrid(List<MediaResult> items) {
+    return GridView.builder(
+      itemCount: items.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        childAspectRatio: 0.55,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
       ),
+      itemBuilder: (context, index) {
+        final result = items[index];
+        return MediaPosterCard(
+          result: result,
+          onTap: () {
+            context.push('/detail', extra: result);
+          },
+        );
+      },
     );
   }
 }
+
 
 class _SearchErrorState extends StatelessWidget {
   const _SearchErrorState({required this.error});
