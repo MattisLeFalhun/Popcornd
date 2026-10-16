@@ -1,0 +1,113 @@
+import 'package:sqflite/sqflite.dart';
+
+import '../../../core/database/app_database.dart';
+
+/// Repository for managing watched episodes in the local database.
+class EpisodeWatchRepository {
+  EpisodeWatchRepository(this._db);
+
+  final AppDatabase _db;
+
+  /// Mark an episode as watched.
+  Future<void> markAsWatched(int showTmdbId, int seasonNumber, int episodeNumber) async {
+    final db = await _db.database;
+    await db.insert(
+      'watched_episodes',
+      {
+        'show_tmdb_id': showTmdbId,
+        'season_number': seasonNumber,
+        'episode_number': episodeNumber,
+        'watched_at': DateTime.now().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Mark an episode as not watched.
+  Future<void> markAsUnwatched(int showTmdbId, int seasonNumber, int episodeNumber) async {
+    final db = await _db.database;
+    await db.delete(
+      'watched_episodes',
+      where: 'show_tmdb_id = ? AND season_number = ? AND episode_number = ?',
+      whereArgs: [showTmdbId, seasonNumber, episodeNumber],
+    );
+  }
+
+  /// Check if an episode is watched.
+  Future<bool> isWatched(int showTmdbId, int seasonNumber, int episodeNumber) async {
+    final db = await _db.database;
+    final result = await db.query(
+      'watched_episodes',
+      where: 'show_tmdb_id = ? AND season_number = ? AND episode_number = ?',
+      whereArgs: [showTmdbId, seasonNumber, episodeNumber],
+      limit: 1,
+    );
+    return result.isNotEmpty;
+  }
+
+  /// Get all watched episodes for a show.
+  Future<Set<(int, int)>> getWatchedEpisodes(int showTmdbId) async {
+    final db = await _db.database;
+    final results = await db.query(
+      'watched_episodes',
+      columns: ['season_number', 'episode_number'],
+      where: 'show_tmdb_id = ?',
+      whereArgs: [showTmdbId],
+    );
+    return results
+        .map((row) => (row['season_number'] as int, row['episode_number'] as int))
+        .toSet();
+  }
+
+  /// Get count of watched episodes for a show.
+  Future<int> getWatchedCount(int showTmdbId) async {
+    final db = await _db.database;
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM watched_episodes WHERE show_tmdb_id = ?',
+      [showTmdbId],
+    );
+    return result.first['count'] as int;
+  }
+
+  /// Mark all episodes in a season as watched.
+  Future<void> markSeasonAsWatched(int showTmdbId, int seasonNumber, List<int> episodeNumbers) async {
+    final db = await _db.database;
+    final batch = db.batch();
+    final now = DateTime.now().toIso8601String();
+
+    for (final episodeNumber in episodeNumbers) {
+      batch.insert(
+        'watched_episodes',
+        {
+          'show_tmdb_id': showTmdbId,
+          'season_number': seasonNumber,
+          'episode_number': episodeNumber,
+          'watched_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+
+    await batch.commit(noResult: true);
+  }
+
+  /// Mark all episodes in a season as unwatched.
+  Future<void> markSeasonAsUnwatched(int showTmdbId, int seasonNumber) async {
+    final db = await _db.database;
+    await db.delete(
+      'watched_episodes',
+      where: 'show_tmdb_id = ? AND season_number = ?',
+      whereArgs: [showTmdbId, seasonNumber],
+    );
+  }
+
+  /// Delete all watched episodes for a show (when removing from library).
+  Future<void> deleteAllForShow(int showTmdbId) async {
+    final db = await _db.database;
+    await db.delete(
+      'watched_episodes',
+      where: 'show_tmdb_id = ?',
+      whereArgs: [showTmdbId],
+    );
+  }
+}

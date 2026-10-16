@@ -1,0 +1,172 @@
+# Popcornd — CLAUDE.md
+
+> **Standing instruction to Claude**: this file is the single source of truth for
+> project context across sessions. Whenever a decision changes, a new feature
+> lands, an architecture choice shifts, or a dependency is added/removed —
+> **update this file in the same session**, in the relevant section below. Don't
+> let it drift out of sync with the actual code. If you're not sure whether a
+> change is worth documenting here, err on the side of documenting it.
+
+## What this app is
+
+Popcornd is an Android app modeled closely on **TVTime**. Its purpose is to let
+the user track the movies and TV shows they've watched.
+
+- For **movies**: mark a movie as watched (and later, rate/review it).
+- For **TV shows**: track watch status at a fine grain — the user can mark a
+  single episode as watched, or mark a whole season as watched in one action,
+  and see aggregate progress per show (e.g. "12/24 episodes watched" or
+  "Season 3 complete").
+- The app connects to a **public media API** (see below) so the user can search
+  for and discover any movie or TV show that exists, rather than the app
+  maintaining its own catalog.
+
+This is Mattis's personal project (full-stack dev, Java/Spring Boot + Angular/
+React background, based in Nantes). Android only for now — no iOS target.
+
+## Key decisions
+
+- **Data source: [TMDb](https://www.themoviedb.org/documentation/api)** (The
+  Movie Database), REST API v3. Chosen over OMDb/TVmaze because it's free,
+  covers both movies and TV, and — critically for this app — exposes full
+  season/episode-level data (needed for per-episode watched tracking).
+  Requires a free API key from a TMDb account.
+- **State management: Riverpod** (`flutter_riverpod`). Current standard
+  recommendation for new Flutter apps; good fit for async API-backed state
+  (search results, watch-status caches) without heavy boilerplate.
+- **Routing: `go_router`**, using a shell route for the persistent bottom
+  navigation bar (Movies / TV Shows / Search / Profile).
+- **Networking: `dio`**, with a thin `TmdbClient` wrapper that injects the API
+  key on every request.
+- **JSON models are hand-written** (manual `fromJson`/`toJson`), not generated
+  via `json_serializable`/`build_runner`. This was a deliberate simplification
+  so the project builds immediately with just `flutter pub get` — no code-gen
+  step required. Revisit this if models get complex enough that hand-writing
+  becomes error-prone.
+- **Local persistence: `sqflite`** (SQLite). User data is stored locally on
+  the device in a SQLite database (`popcornd_library.db` in the app's documents
+  directory). This ensures the user owns their data — the database file can be
+  backed up or exported directly. No code generation required (unlike `drift`),
+  keeping the build simple.
+
+## Tech stack
+
+- Flutter (Android target only for now)
+- Dart, null-safety, SDK `>=3.3.0 <4.0.0`
+- `flutter_riverpod` — state management
+- `go_router` — navigation/routing
+- `dio` — HTTP client
+- `cached_network_image` — poster/backdrop image loading + caching
+- `sqflite` + `path_provider` — local SQLite database for user's library
+- `flutter_lints` — lint rules (dev dependency)
+
+## Architecture
+
+Feature-first folder layout under `lib/`:
+
+```
+lib/
+  main.dart                  — entrypoint, runs the app
+  app.dart                   — MaterialApp.router setup, theme, router wiring
+  core/
+    database/
+      app_database.dart         — SQLite database singleton, schema creation
+    network/
+      tmdb_config.dart          — base URLs, API key retrieval (--dart-define)
+      tmdb_client.dart          — dio instance + interceptor for the TMDb key
+    router/
+      app_router.dart           — go_router config, StatefulShellRoute for bottom nav
+    theme/
+      app_theme.dart            — dark Material 3 theme
+    widgets/
+      shell_scaffold.dart       — bottom nav bar shared by every tab
+  features/
+    search/
+      data/
+        models/media_result.dart    — unified movie/TV search result model
+        search_repository.dart      — calls TMDb /search/multi
+      presentation/
+        search_screen.dart          — search box + results grid
+        search_providers.dart       — Riverpod providers for search state
+    details/
+      presentation/
+        media_detail_screen.dart    — unified detail view for movies/TV shows
+    library/
+      data/
+        models/library_item.dart    — saved movie/show model for local DB
+        library_repository.dart     — CRUD operations for user's library
+      presentation/
+        library_providers.dart      — Riverpod providers for library state
+    movies/
+      presentation/movies_screen.dart   — grid of user's saved movies
+    tv_shows/
+      data/
+        models/tv_show_detail.dart      — TV show, season, episode models
+        tv_show_repository.dart         — fetches TV show details from TMDb
+        episode_watch_repository.dart   — CRUD for watched episodes
+      presentation/
+        tv_shows_screen.dart            — grid of user's saved TV shows
+        tv_show_providers.dart          — Riverpod providers for TV show state
+    profile/
+      presentation/profile_screen.dart  — placeholder, not built out yet
+  shared/
+    widgets/
+      media_poster_card.dart  — reusable poster tile (used by search, later by lists)
+test/
+  widget_test.dart            — smoke test that the app boots
+```
+
+Convention going forward: each new feature gets its own folder under
+`lib/features/<feature>/` with `data/` (models, repositories, API calls) and
+`presentation/` (screens, widgets, Riverpod providers) subfolders. Shared
+widgets that aren't feature-specific go in `lib/shared/widgets/`.
+
+## Current status (as of this session)
+
+Built:
+- Project skeleton (`pubspec.yaml`, lint config, `.gitignore`, `README.md`).
+- App shell: dark Material 3 theme, `go_router` with a bottom nav bar across
+  four tabs (Movies, TV Shows, Search, Profile).
+- **Search is fully wired**: hits TMDb's `/search/multi` endpoint, shows a
+  scrollable grid of poster cards with title, year, and movie/TV badge.
+- **Media detail screen**: tapping a search result opens a detail view showing
+  poster, title, year, rating, overview, and an "Add/Remove" button.
+- **Local library persistence**: SQLite database stores the user's saved
+  movies and TV shows. Data is stored in `popcornd_library.db` in the app's
+  documents directory — user owns their data and can back it up.
+- **Movies tab**: shows grid of user's saved movies from local library.
+- **TV Shows tab**: shows grid of user's saved TV shows from local library.
+- **Episode tracking for TV shows**: when a TV show is in the library, the
+  detail screen shows expandable seasons with checkable episodes. Users can
+  mark individual episodes or entire seasons as watched. Progress is shown
+  (e.g. "12/24 episodes watched"). Watched status is persisted locally.
+- Profile tab is placeholder only.
+- Basic widget smoke test.
+
+**Not built yet** (in likely priority order for next session):
+1. Data export feature (JSON export for easy backup/portability).
+2. Profile tab with library stats and export options.
+3. Any account/sync story (currently 100% local, single-device, no auth).
+
+## Running the project
+
+See `README.md` for setup steps (getting a TMDb key, generating the Android
+platform folder, running the app). The short version:
+
+```
+flutter create --platforms android --org com.mattis.popcornd .   # only if android/ is missing
+flutter pub get
+flutter run --dart-define=TMDB_API_KEY=your_tmdb_key_here
+```
+
+## Notes on how this base was built
+
+This scaffold was generated by Claude in a cloud session that had **no shell
+access to the local machine** — only the ability to read/write files on it via
+a device bridge. That's why:
+- The `android/` (and any `ios/`) platform folder is **not** included — it must
+  be generated locally by running `flutter create` once (see above), since it
+  contains a Gradle wrapper binary and generated files that can't be safely
+  hand-authored.
+- JSON models are hand-written rather than code-generated, avoiding a
+  dependency on running `build_runner` before the project builds.

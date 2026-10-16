@@ -1,0 +1,104 @@
+import '../../../core/database/app_database.dart';
+import '../../search/data/models/media_result.dart';
+import 'models/library_item.dart';
+
+/// Repository for managing the user's local library of saved movies/shows.
+class LibraryRepository {
+  LibraryRepository(this._db);
+
+  final AppDatabase _db;
+
+  /// Add a media item to the library. Returns true if added, false if already exists.
+  Future<bool> addToLibrary(MediaResult media) async {
+    final db = await _db.database;
+    final item = LibraryItem.fromMediaResult(media);
+
+    try {
+      await db.insert('library', item.toMap());
+      return true;
+    } catch (e) {
+      // UNIQUE constraint violation means it's already in library
+      return false;
+    }
+  }
+
+  /// Remove a media item from the library by TMDb ID and type.
+  Future<bool> removeFromLibrary(int tmdbId, MediaType mediaType) async {
+    final db = await _db.database;
+    final type = mediaType == MediaType.movie ? 'movie' : 'tv';
+
+    final count = await db.delete(
+      'library',
+      where: 'tmdb_id = ? AND media_type = ?',
+      whereArgs: [tmdbId, type],
+    );
+
+    return count > 0;
+  }
+
+  /// Check if a media item is in the library.
+  Future<bool> isInLibrary(int tmdbId, MediaType mediaType) async {
+    final db = await _db.database;
+    final type = mediaType == MediaType.movie ? 'movie' : 'tv';
+
+    final result = await db.query(
+      'library',
+      where: 'tmdb_id = ? AND media_type = ?',
+      whereArgs: [tmdbId, type],
+      limit: 1,
+    );
+
+    return result.isNotEmpty;
+  }
+
+  /// Get all movies in the library, sorted by most recently added.
+  Future<List<LibraryItem>> getMovies() async {
+    final db = await _db.database;
+
+    final results = await db.query(
+      'library',
+      where: 'media_type = ?',
+      whereArgs: ['movie'],
+      orderBy: 'added_at DESC',
+    );
+
+    return results.map(LibraryItem.fromMap).toList();
+  }
+
+  /// Get all TV shows in the library, sorted by most recently added.
+  Future<List<LibraryItem>> getTvShows() async {
+    final db = await _db.database;
+
+    final results = await db.query(
+      'library',
+      where: 'media_type = ?',
+      whereArgs: ['tv'],
+      orderBy: 'added_at DESC',
+    );
+
+    return results.map(LibraryItem.fromMap).toList();
+  }
+
+  /// Get all items in the library (movies + TV shows).
+  Future<List<LibraryItem>> getAll() async {
+    final db = await _db.database;
+
+    final results = await db.query(
+      'library',
+      orderBy: 'added_at DESC',
+    );
+
+    return results.map(LibraryItem.fromMap).toList();
+  }
+
+  /// Export the entire library as a list of maps (for JSON export).
+  Future<List<Map<String, dynamic>>> exportLibrary() async {
+    final db = await _db.database;
+    return await db.query('library', orderBy: 'added_at DESC');
+  }
+
+  /// Get the path to the database file (for direct backup).
+  Future<String> getDatabasePath() async {
+    return await _db.getDatabasePath();
+  }
+}
