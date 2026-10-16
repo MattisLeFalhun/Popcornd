@@ -8,6 +8,7 @@ class TvShowDetail {
     required this.seasons,
     required this.numberOfSeasons,
     required this.numberOfEpisodes,
+    required this.status,
   });
 
   final int id;
@@ -17,6 +18,12 @@ class TvShowDetail {
   final List<Season> seasons;
   final int numberOfSeasons;
   final int numberOfEpisodes;
+
+  /// TMDb status: "Ended", "Returning Series", "Canceled", "In Production", etc.
+  final String status;
+
+  /// Whether the show has finished airing (Ended or Canceled).
+  bool get isEnded => status == 'Ended' || status == 'Canceled';
 
   factory TvShowDetail.fromJson(Map<String, dynamic> json) {
     final seasonsList = (json['seasons'] as List<dynamic>?)
@@ -33,6 +40,7 @@ class TvShowDetail {
       seasons: seasonsList,
       numberOfSeasons: json['number_of_seasons'] as int? ?? 0,
       numberOfEpisodes: json['number_of_episodes'] as int? ?? 0,
+      status: json['status'] as String? ?? '',
     );
   }
 }

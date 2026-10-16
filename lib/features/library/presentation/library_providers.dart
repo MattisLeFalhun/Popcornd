@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../search/data/models/media_result.dart';
+import '../../tv_shows/presentation/tv_show_providers.dart';
 import '../data/library_repository.dart';
 import '../data/models/library_item.dart';
 
@@ -42,9 +43,30 @@ class LibraryNotifier {
   final Ref _ref;
 
   /// Add media to library and refresh the lists.
+  /// For TV shows, fetches the show details to get status and episode count.
   Future<bool> addToLibrary(MediaResult media) async {
     final repository = _ref.read(libraryRepositoryProvider);
-    final success = await repository.addToLibrary(media);
+
+    String? status;
+    int? totalEpisodes;
+
+    // For TV shows, fetch details to get status and total episode count
+    if (media.mediaType == MediaType.tvShow) {
+      try {
+        final tvShowRepo = _ref.read(tvShowRepositoryProvider);
+        final detail = await tvShowRepo.getTvShowDetail(media.id);
+        status = detail.status;
+        totalEpisodes = detail.numberOfEpisodes;
+      } catch (_) {
+        // If we can't fetch details, continue without them
+      }
+    }
+
+    final success = await repository.addToLibrary(
+      media,
+      status: status,
+      totalEpisodes: totalEpisodes,
+    );
     if (success) {
       _ref.read(libraryRefreshProvider.notifier).state++;
     }

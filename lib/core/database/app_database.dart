@@ -23,7 +23,7 @@ class AppDatabase {
 
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -42,6 +42,8 @@ class AppDatabase {
         year INTEGER,
         vote_average REAL,
         added_at TEXT NOT NULL,
+        status TEXT,
+        total_episodes INTEGER,
         UNIQUE(tmdb_id, media_type)
       )
     ''');
@@ -58,6 +60,11 @@ class AppDatabase {
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await _createWatchedEpisodesTable(db);
+    }
+    if (oldVersion < 3) {
+      // Add status and total_episodes columns for TV show progress tracking
+      await db.execute('ALTER TABLE library ADD COLUMN status TEXT');
+      await db.execute('ALTER TABLE library ADD COLUMN total_episodes INTEGER');
     }
   }
 

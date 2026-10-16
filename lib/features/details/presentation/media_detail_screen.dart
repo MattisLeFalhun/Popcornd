@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/tmdb_config.dart';
+import '../../../shared/widgets/tv_progress_bar.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../search/data/models/media_result.dart';
 import '../../tv_shows/data/models/tv_show_detail.dart';
@@ -65,6 +66,16 @@ class MediaDetailScreen extends ConsumerWidget {
                         color: Colors.white38, size: 48),
                   ),
                 ),
+              ),
+
+            // Progress bar for TV shows in library
+            if (!isMovie)
+              isInLibraryAsync.when(
+                data: (isInLibrary) => isInLibrary
+                    ? _TvShowProgressBar(showId: media.id)
+                    : const SizedBox.shrink(),
+                loading: () => const SizedBox.shrink(),
+                error: (_, __) => const SizedBox.shrink(),
               ),
 
             // Add/Remove button - directly under the image
@@ -472,6 +483,39 @@ class _MediaTypeBadge extends StatelessWidget {
           letterSpacing: 0.5,
         ),
       ),
+    );
+  }
+}
+
+/// Progress bar for a TV show on the detail screen.
+class _TvShowProgressBar extends ConsumerWidget {
+  const _TvShowProgressBar({required this.showId});
+
+  final int showId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final showDetailAsync = ref.watch(tvShowDetailProvider(showId));
+    final watchedCountAsync = ref.watch(watchedCountProvider(showId));
+
+    return showDetailAsync.when(
+      data: (showDetail) {
+        final watchedCount = watchedCountAsync.valueOrNull ?? 0;
+        final totalCount = showDetail.numberOfEpisodes;
+        final isEnded = showDetail.isEnded;
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: TvProgressBar(
+            watchedCount: watchedCount,
+            totalCount: totalCount,
+            isEnded: isEnded,
+            height: 6.0,
+          ),
+        );
+      },
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
     );
   }
 }

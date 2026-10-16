@@ -9,9 +9,18 @@ class LibraryRepository {
   final AppDatabase _db;
 
   /// Add a media item to the library. Returns true if added, false if already exists.
-  Future<bool> addToLibrary(MediaResult media) async {
+  /// For TV shows, pass [status] and [totalEpisodes] from the TMDb API.
+  Future<bool> addToLibrary(
+    MediaResult media, {
+    String? status,
+    int? totalEpisodes,
+  }) async {
     final db = await _db.database;
-    final item = LibraryItem.fromMediaResult(media);
+    final item = LibraryItem.fromMediaResult(
+      media,
+      status: status,
+      totalEpisodes: totalEpisodes,
+    );
 
     try {
       await db.insert('library', item.toMap());
@@ -20,6 +29,17 @@ class LibraryRepository {
       // UNIQUE constraint violation means it's already in library
       return false;
     }
+  }
+
+  /// Update the status and total episodes for a TV show.
+  Future<void> updateTvShowInfo(int tmdbId, String status, int totalEpisodes) async {
+    final db = await _db.database;
+    await db.update(
+      'library',
+      {'status': status, 'total_episodes': totalEpisodes},
+      where: 'tmdb_id = ? AND media_type = ?',
+      whereArgs: [tmdbId, 'tv'],
+    );
   }
 
   /// Remove a media item from the library by TMDb ID and type.

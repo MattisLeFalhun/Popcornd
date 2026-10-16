@@ -14,6 +14,8 @@ class LibraryItem {
     required this.year,
     required this.voteAverage,
     required this.addedAt,
+    this.status,
+    this.totalEpisodes,
   });
 
   /// Local database ID (auto-incremented).
@@ -32,8 +34,21 @@ class LibraryItem {
   /// When the user added this to their library.
   final DateTime addedAt;
 
+  /// TMDb status for TV shows: "Ended", "Returning Series", "Canceled", etc.
+  final String? status;
+
+  /// Total number of episodes for TV shows.
+  final int? totalEpisodes;
+
+  /// Whether the show has finished airing (Ended or Canceled).
+  bool get isEnded => status == 'Ended' || status == 'Canceled';
+
   /// Create a [LibraryItem] from a [MediaResult] (when adding to library).
-  factory LibraryItem.fromMediaResult(MediaResult result) {
+  factory LibraryItem.fromMediaResult(
+    MediaResult result, {
+    String? status,
+    int? totalEpisodes,
+  }) {
     return LibraryItem(
       id: null,
       tmdbId: result.id,
@@ -44,6 +59,8 @@ class LibraryItem {
       year: result.year,
       voteAverage: result.voteAverage,
       addedAt: DateTime.now(),
+      status: status,
+      totalEpisodes: totalEpisodes,
     );
   }
 
@@ -59,6 +76,8 @@ class LibraryItem {
       year: map['year'] as int?,
       voteAverage: (map['vote_average'] as num?)?.toDouble() ?? 0.0,
       addedAt: DateTime.parse(map['added_at'] as String),
+      status: map['status'] as String?,
+      totalEpisodes: map['total_episodes'] as int?,
     );
   }
 
@@ -74,6 +93,8 @@ class LibraryItem {
       'year': year,
       'vote_average': voteAverage,
       'added_at': addedAt.toIso8601String(),
+      'status': status,
+      'total_episodes': totalEpisodes,
     };
   }
 
