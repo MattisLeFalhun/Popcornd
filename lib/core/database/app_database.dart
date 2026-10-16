@@ -61,21 +61,41 @@ class AppDatabase {
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
-      await _createWatchedEpisodesTable(db);
+      // Check if table exists before creating
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='watched_episodes'",
+      );
+      if (tables.isEmpty) {
+        await _createWatchedEpisodesTable(db);
+      }
     }
     if (oldVersion < 3) {
       // Add status and total_episodes columns for TV show progress tracking
-      await db.execute('ALTER TABLE library ADD COLUMN status TEXT');
-      await db.execute('ALTER TABLE library ADD COLUMN total_episodes INTEGER');
+      await _addColumnIfNotExists(db, 'library', 'status', 'TEXT');
+      await _addColumnIfNotExists(db, 'library', 'total_episodes', 'INTEGER');
     }
     if (oldVersion < 4) {
       // Add runtime and watched_at columns for movie watch tracking
-      await db.execute('ALTER TABLE library ADD COLUMN runtime INTEGER');
-      await db.execute('ALTER TABLE library ADD COLUMN watched_at TEXT');
+      await _addColumnIfNotExists(db, 'library', 'runtime', 'INTEGER');
+      await _addColumnIfNotExists(db, 'library', 'watched_at', 'TEXT');
     }
     if (oldVersion < 5) {
       // Add runtime column to watched_episodes for total watch time calculation
-      await db.execute('ALTER TABLE watched_episodes ADD COLUMN runtime INTEGER');
+      await _addColumnIfNotExists(db, 'watched_episodes', 'runtime', 'INTEGER');
+    }
+  }
+
+  /// Safely adds a column to a table if it doesn't already exist.
+  Future<void> _addColumnIfNotExists(
+    Database db,
+    String table,
+    String column,
+    String type,
+  ) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    final columnExists = columns.any((c) => c['name'] == column);
+    if (!columnExists) {
+      await db.execute('ALTER TABLE $table ADD COLUMN $column $type');
     }
   }
 

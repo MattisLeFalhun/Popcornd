@@ -24,6 +24,15 @@ the user track the movies and TV shows they've watched.
 This is Mattis's personal project (full-stack dev, Java/Spring Boot + Angular/
 React background, based in Nantes). Android only for now — no iOS target.
 
+## Mandatory rules
+
+- **Retrocompatibility is MANDATORY**: Every code change must be backward-compatible
+  with existing user data on their devices. Database migrations must be idempotent
+  (check if columns/tables exist before creating them). Never assume a fresh install.
+  Always use `_addColumnIfNotExists()` helper for ALTER TABLE operations. Test
+  migrations mentally against users who have older database versions. Breaking
+  existing user data is unacceptable.
+
 ## Key decisions
 
 - **Data source: [TMDb](https://www.themoviedb.org/documentation/api)** (The
@@ -127,26 +136,27 @@ Built:
 - Project skeleton (`pubspec.yaml`, lint config, `.gitignore`, `README.md`).
 - App shell: dark Material 3 theme, `go_router` with a bottom nav bar across
   four tabs (Movies, TV Shows, Search, Profile).
-- **Search is fully wired**: hits TMDb's `/search/multi` endpoint, shows a
-  scrollable grid of poster cards with title, year, and movie/TV badge.
-- **Media detail screen**: tapping a search result opens a detail view showing
-  poster, title, year, rating, overview, and an "Add/Remove" button.
-- **Local library persistence**: SQLite database stores the user's saved
-  movies and TV shows. Data is stored in `popcornd_library.db` in the app's
-  documents directory — user owns their data and can back it up.
-- **Movies tab**: shows grid of user's saved movies from local library.
-- **TV Shows tab**: shows grid of user's saved TV shows from local library.
-- **Episode tracking for TV shows**: when a TV show is in the library, the
-  detail screen shows expandable seasons with checkable episodes. Users can
-  mark individual episodes or entire seasons as watched. Progress is shown
-  (e.g. "12/24 episodes watched"). Watched status is persisted locally.
-- Profile tab is placeholder only.
+- **Search**: hits TMDb's `/search/multi` endpoint. Shows trending content
+  when search is empty. Results displayed as poster cards with title, year,
+  and movie/TV badge.
+- **Media detail screen**: poster, title, year, rating, overview. For movies:
+  "Add to my list" → "Mark as watched" flow. For TV shows: expandable seasons
+  with checkable episodes.
+- **Local library persistence**: SQLite database (v5) stores movies/shows with
+  watch status. Database migrations are idempotent for retrocompatibility.
+- **Movies tab**: organized into "To Watch" (blue) and "Watched" (green) sections.
+- **TV Shows tab**: organized into "Watching" (orange), "Up to Date" (green),
+  and "Completed" (purple) sections with color-coded progress bars.
+- **Episode tracking**: mark individual episodes or entire seasons as watched.
+  Dialog prompts to mark previous unwatched episodes/seasons when marking later
+  ones. Episode runtime stored for watch time calculation.
+- **Profile tab**: shows total watch time stats for TV shows and movies,
+  formatted as months/days/hours, with episode/movie counts.
 - Basic widget smoke test.
 
-**Not built yet** (in likely priority order for next session):
+**Not built yet**:
 1. Data export feature (JSON export for easy backup/portability).
-2. Profile tab with library stats and export options.
-3. Any account/sync story (currently 100% local, single-device, no auth).
+2. Any account/sync story (currently 100% local, single-device, no auth).
 
 ## Running the project
 
