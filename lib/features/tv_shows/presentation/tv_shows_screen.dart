@@ -29,7 +29,7 @@ class TvShowsScreen extends ConsumerWidget {
             itemCount: tvShows.length,
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 3,
-              childAspectRatio: 0.50,
+              childAspectRatio: 0.55,
               crossAxisSpacing: 8,
               mainAxisSpacing: 8,
             ),
@@ -113,24 +113,13 @@ class _TvShowCard extends ConsumerWidget {
     final totalCount = item.totalEpisodes ?? 0;
     final isEnded = item.isEnded;
 
-    return GestureDetector(
+    return MediaPosterCard(
+      result: item.toMediaResult(),
       onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: MediaPosterCard(
-              result: item.toMediaResult(),
-              onTap: onTap,
-            ),
-          ),
-          const SizedBox(height: 4),
-          TvProgressBar(
-            watchedCount: watchedCount,
-            totalCount: totalCount,
-            isEnded: isEnded,
-          ),
-        ],
+      bottomOverlay: TvProgressBar(
+        watchedCount: watchedCount,
+        totalCount: totalCount,
+        isEnded: isEnded,
       ),
     );
   }

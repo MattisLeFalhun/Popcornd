@@ -8,10 +8,19 @@ import '../../features/search/data/models/media_result.dart';
 /// small movie/TV badge. Used by the search results grid today; intended to
 /// be reused by the Movies/TV Shows tabs once they list real content.
 class MediaPosterCard extends StatelessWidget {
-  const MediaPosterCard({required this.result, this.onTap, super.key});
+  const MediaPosterCard({
+    required this.result,
+    this.onTap,
+    this.bottomOverlay,
+    super.key,
+  });
 
   final MediaResult result;
   final VoidCallback? onTap;
+
+  /// Optional widget displayed between the poster image and the title area.
+  /// Used for progress bars on TV shows.
+  final Widget? bottomOverlay;
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +55,7 @@ class MediaPosterCard extends StatelessWidget {
                 ],
               ),
             ),
+            if (bottomOverlay != null) bottomOverlay!,
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
               child: Column(
