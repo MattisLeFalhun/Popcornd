@@ -239,6 +239,7 @@ class _EpisodesSection extends ConsumerWidget {
             ...showDetail.seasons.map((season) => _SeasonTile(
                   showId: showId,
                   season: season,
+                  allSeasons: showDetail.seasons,
                   watchedEpisodes: watchedEpisodes,
                 )),
             const SizedBox(height: 16),
@@ -262,11 +263,13 @@ class _SeasonTile extends ConsumerStatefulWidget {
   const _SeasonTile({
     required this.showId,
     required this.season,
+    required this.allSeasons,
     required this.watchedEpisodes,
   });
 
   final int showId;
   final Season season;
+  final List<Season> allSeasons;
   final Set<(int, int)> watchedEpisodes;
 
   @override
@@ -290,31 +293,76 @@ class _SeasonTileState extends ConsumerState<_SeasonTile> {
         ListTile(
           leading: GestureDetector(
             onTap: () async {
-              final seasonDetailAsync = ref.read(
-                seasonDetailProvider((
-                  showId: widget.showId,
-                  seasonNumber: widget.season.seasonNumber,
-                )),
-              );
-
-              final seasonDetail = seasonDetailAsync.valueOrNull;
-              if (seasonDetail == null) {
-                // Load the season first
-                await ref.read(
-                  seasonDetailProvider((
-                    showId: widget.showId,
-                    seasonNumber: widget.season.seasonNumber,
-                  )).future,
-                );
-              }
-
               final notifier = ref.read(episodeWatchNotifierProvider);
+
               if (allWatched) {
+                // Just unmark this season
                 await notifier.markSeasonUnwatched(
                   widget.showId,
                   widget.season.seasonNumber,
                 );
               } else {
+                // Check for unwatched previous seasons
+                final unwatchedPreviousSeasons = <Season>[];
+                for (final s in widget.allSeasons) {
+                  if (s.seasonNumber < widget.season.seasonNumber &&
+                      s.seasonNumber > 0) {
+                    // Check if this season is fully watched
+                    final watchedInSeason = widget.watchedEpisodes
+                        .where((e) => e.$1 == s.seasonNumber)
+                        .length;
+                    if (watchedInSeason < s.episodeCount) {
+                      unwatchedPreviousSeasons.add(s);
+                    }
+                  }
+                }
+
+                if (unwatchedPreviousSeasons.isNotEmpty && context.mounted) {
+                  final markPrevious = await showDialog<bool>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Mark previous seasons?'),
+                      content: Text(
+                        'You have ${unwatchedPreviousSeasons.length} '
+                        'season${unwatchedPreviousSeasons.length > 1 ? 's' : ''} '
+                        'with unwatched episodes before this one. '
+                        'Mark them as watched too?',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('No, just this season'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          child: const Text('Yes, mark all'),
+                        ),
+                      ],
+                    ),
+                  );
+
+                  if (markPrevious == true) {
+                    // Mark all previous seasons + this one
+                    for (final s in unwatchedPreviousSeasons) {
+                      final detail = await ref.read(
+                        seasonDetailProvider((
+                          showId: widget.showId,
+                          seasonNumber: s.seasonNumber,
+                        )).future,
+                      );
+                      final episodeNumbers = detail.episodes
+                          .map((e) => e.episodeNumber)
+                          .toList();
+                      await notifier.markSeasonWatched(
+                        widget.showId,
+                        s.seasonNumber,
+                        episodeNumbers,
+                      );
+                    }
+                  }
+                }
+
+                // Mark this season
                 final detail = await ref.read(
                   seasonDetailProvider((
                     showId: widget.showId,
@@ -352,6 +400,7 @@ class _SeasonTileState extends ConsumerState<_SeasonTile> {
           _SeasonEpisodes(
             showId: widget.showId,
             seasonNumber: widget.season.seasonNumber,
+            allSeasons: widget.allSeasons,
             watchedEpisodes: widget.watchedEpisodes,
           ),
       ],
@@ -364,11 +413,13 @@ class _SeasonEpisodes extends ConsumerWidget {
   const _SeasonEpisodes({
     required this.showId,
     required this.seasonNumber,
+    required this.allSeasons,
     required this.watchedEpisodes,
   });
 
   final int showId;
   final int seasonNumber;
+  final List<Season> allSeasons;
   final Set<(int, int)> watchedEpisodes;
 
   @override
@@ -390,12 +441,135 @@ class _SeasonEpisodes extends ConsumerWidget {
               leading: GestureDetector(
                 onTap: () async {
                   final notifier = ref.read(episodeWatchNotifierProvider);
-                  await notifier.toggleEpisode(
-                    showId,
-                    seasonNumber,
-                    episode.episodeNumber,
-                    !isWatched,
-                  );
+
+                  if (isWatched) {
+                    // Just unmark this episode
+                    await notifier.toggleEpisode(
+                      showId,
+                      seasonNumber,
+                      episode.episodeNumber,
+                      false,
+                    );
+                  } else {
+                    // Check for unwatched episodes in previous seasons AND in this season
+                    final unwatchedPreviousSeasons = <Season>[];
+                    for (final s in allSeasons) {
+                      if (s.seasonNumber > 0 && s.seasonNumber < seasonNumber) {
+                        // Check if this season has any unwatched episodes
+                        final watchedInSeason = watchedEpisodes
+                            .where((e) => e.$1 == s.seasonNumber)
+                            .length;
+                        if (watchedInSeason < s.episodeCount) {
+                          unwatchedPreviousSeasons.add(s);
+                        }
+                      }
+                    }
+
+                    // Check for unwatched previous episodes in this season
+                    final unwatchedInThisSeason = <int>[];
+                    for (int i = 1; i < episode.episodeNumber; i++) {
+                      if (!watchedEpisodes.contains((seasonNumber, i))) {
+                        unwatchedInThisSeason.add(i);
+                      }
+                    }
+
+                    final hasUnwatchedPrevious = unwatchedPreviousSeasons.isNotEmpty ||
+                        unwatchedInThisSeason.isNotEmpty;
+
+                    if (hasUnwatchedPrevious && context.mounted) {
+                      // Count total unwatched episodes
+                      int totalUnwatched = unwatchedInThisSeason.length;
+                      for (final s in unwatchedPreviousSeasons) {
+                        final watchedInSeason = watchedEpisodes
+                            .where((e) => e.$1 == s.seasonNumber)
+                            .length;
+                        totalUnwatched += s.episodeCount - watchedInSeason;
+                      }
+
+                      // Build message
+                      String message;
+                      if (unwatchedPreviousSeasons.isNotEmpty && unwatchedInThisSeason.isNotEmpty) {
+                        message = 'You have $totalUnwatched unwatched episodes '
+                            'across ${unwatchedPreviousSeasons.length} previous '
+                            'season${unwatchedPreviousSeasons.length > 1 ? 's' : ''} '
+                            'and earlier in this season. Mark them as watched too?';
+                      } else if (unwatchedPreviousSeasons.isNotEmpty) {
+                        message = 'You have $totalUnwatched unwatched episodes '
+                            'in ${unwatchedPreviousSeasons.length} previous '
+                            'season${unwatchedPreviousSeasons.length > 1 ? 's' : ''}. '
+                            'Mark them as watched too?';
+                      } else {
+                        message = 'You have ${unwatchedInThisSeason.length} unwatched '
+                            'episode${unwatchedInThisSeason.length > 1 ? 's' : ''} '
+                            'earlier in this season. Mark them as watched too?';
+                      }
+
+                      final markPrevious = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('Mark previous episodes?'),
+                          content: Text(message),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context, false),
+                              child: const Text('No, just this one'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(context, true),
+                              child: const Text('Yes, mark all'),
+                            ),
+                          ],
+                        ),
+                      );
+
+                      if (markPrevious == true) {
+                        // Mark all previous seasons
+                        for (final s in unwatchedPreviousSeasons) {
+                          final detail = await ref.read(
+                            seasonDetailProvider((
+                              showId: showId,
+                              seasonNumber: s.seasonNumber,
+                            )).future,
+                          );
+                          final episodeNumbers = detail.episodes
+                              .map((e) => e.episodeNumber)
+                              .toList();
+                          await notifier.markSeasonWatched(
+                            showId,
+                            s.seasonNumber,
+                            episodeNumbers,
+                          );
+                        }
+
+                        // Mark all previous episodes in this season + this one
+                        final allEpisodesThisSeason = [
+                          ...unwatchedInThisSeason,
+                          episode.episodeNumber,
+                        ];
+                        await notifier.markSeasonWatched(
+                          showId,
+                          seasonNumber,
+                          allEpisodesThisSeason,
+                        );
+                      } else {
+                        // Just mark this episode
+                        await notifier.toggleEpisode(
+                          showId,
+                          seasonNumber,
+                          episode.episodeNumber,
+                          true,
+                        );
+                      }
+                    } else {
+                      // No previous unwatched episodes, just mark this one
+                      await notifier.toggleEpisode(
+                        showId,
+                        seasonNumber,
+                        episode.episodeNumber,
+                        true,
+                      );
+                    }
+                  }
                 },
                 child: Icon(
                   isWatched ? Icons.check_circle : Icons.radio_button_unchecked,
