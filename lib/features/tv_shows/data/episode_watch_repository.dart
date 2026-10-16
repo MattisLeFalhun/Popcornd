@@ -9,7 +9,7 @@ class EpisodeWatchRepository {
   final AppDatabase _db;
 
   /// Mark an episode as watched.
-  Future<void> markAsWatched(int showTmdbId, int seasonNumber, int episodeNumber) async {
+  Future<void> markAsWatched(int showTmdbId, int seasonNumber, int episodeNumber, {int? runtime}) async {
     final db = await _db.database;
     await db.insert(
       'watched_episodes',
@@ -18,6 +18,7 @@ class EpisodeWatchRepository {
         'season_number': seasonNumber,
         'episode_number': episodeNumber,
         'watched_at': DateTime.now().toIso8601String(),
+        'runtime': runtime,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -70,7 +71,13 @@ class EpisodeWatchRepository {
   }
 
   /// Mark all episodes in a season as watched.
-  Future<void> markSeasonAsWatched(int showTmdbId, int seasonNumber, List<int> episodeNumbers) async {
+  /// If [runtimes] is provided, it should map episode numbers to their runtimes.
+  Future<void> markSeasonAsWatched(
+    int showTmdbId,
+    int seasonNumber,
+    List<int> episodeNumbers, {
+    Map<int, int?>? runtimes,
+  }) async {
     final db = await _db.database;
     final batch = db.batch();
     final now = DateTime.now().toIso8601String();
@@ -83,6 +90,7 @@ class EpisodeWatchRepository {
           'season_number': seasonNumber,
           'episode_number': episodeNumber,
           'watched_at': now,
+          'runtime': runtimes?[episodeNumber],
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
@@ -124,5 +132,25 @@ class EpisodeWatchRepository {
       for (final row in results)
         row['show_tmdb_id'] as int: row['count'] as int,
     };
+  }
+
+  /// Get total runtime of all watched episodes in minutes.
+  Future<int> getTotalWatchedRuntime() async {
+    final db = await _db.database;
+    final result = await db.rawQuery('''
+      SELECT COALESCE(SUM(runtime), 0) as total
+      FROM watched_episodes
+      WHERE runtime IS NOT NULL
+    ''');
+    return (result.first['total'] as num).toInt();
+  }
+
+  /// Get total count of watched episodes.
+  Future<int> getTotalWatchedEpisodes() async {
+    final db = await _db.database;
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM watched_episodes',
+    );
+    return (result.first['count'] as num).toInt();
   }
 }

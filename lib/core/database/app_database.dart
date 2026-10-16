@@ -23,7 +23,7 @@ class AppDatabase {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: 5,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -44,6 +44,8 @@ class AppDatabase {
         added_at TEXT NOT NULL,
         status TEXT,
         total_episodes INTEGER,
+        runtime INTEGER,
+        watched_at TEXT,
         UNIQUE(tmdb_id, media_type)
       )
     ''');
@@ -66,6 +68,15 @@ class AppDatabase {
       await db.execute('ALTER TABLE library ADD COLUMN status TEXT');
       await db.execute('ALTER TABLE library ADD COLUMN total_episodes INTEGER');
     }
+    if (oldVersion < 4) {
+      // Add runtime and watched_at columns for movie watch tracking
+      await db.execute('ALTER TABLE library ADD COLUMN runtime INTEGER');
+      await db.execute('ALTER TABLE library ADD COLUMN watched_at TEXT');
+    }
+    if (oldVersion < 5) {
+      // Add runtime column to watched_episodes for total watch time calculation
+      await db.execute('ALTER TABLE watched_episodes ADD COLUMN runtime INTEGER');
+    }
   }
 
   Future<void> _createWatchedEpisodesTable(Database db) async {
@@ -76,6 +87,7 @@ class AppDatabase {
         season_number INTEGER NOT NULL,
         episode_number INTEGER NOT NULL,
         watched_at TEXT NOT NULL,
+        runtime INTEGER,
         UNIQUE(show_tmdb_id, season_number, episode_number)
       )
     ''');

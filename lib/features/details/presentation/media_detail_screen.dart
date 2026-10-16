@@ -78,25 +78,27 @@ class MediaDetailScreen extends ConsumerWidget {
                 error: (_, __) => const SizedBox.shrink(),
               ),
 
-            // Add/Remove button - directly under the image
+            // Action buttons - directly under the image
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: SizedBox(
                 width: double.infinity,
-                child: isInLibraryAsync.when(
-                  data: (isInLibrary) => isInLibrary
-                      ? _RemoveButton(media: media, isMovie: isMovie)
-                      : _AddButton(media: media, isMovie: isMovie),
-                  loading: () => const FilledButton(
-                    onPressed: null,
-                    child: SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ),
-                  error: (_, __) => _AddButton(media: media, isMovie: isMovie),
-                ),
+                child: isMovie
+                    ? _MovieButtons(media: media)
+                    : isInLibraryAsync.when(
+                        data: (isInLibrary) => isInLibrary
+                            ? _RemoveButton(media: media, isMovie: false)
+                            : _AddButton(media: media, isMovie: false),
+                        loading: () => const FilledButton(
+                          onPressed: null,
+                          child: SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                        error: (_, __) => _AddButton(media: media, isMovie: false),
+                      ),
               ),
             ),
 
@@ -353,10 +355,15 @@ class _SeasonTileState extends ConsumerState<_SeasonTile> {
                       final episodeNumbers = detail.episodes
                           .map((e) => e.episodeNumber)
                           .toList();
+                      final runtimes = {
+                        for (final e in detail.episodes)
+                          e.episodeNumber: e.runtime,
+                      };
                       await notifier.markSeasonWatched(
                         widget.showId,
                         s.seasonNumber,
                         episodeNumbers,
+                        runtimes: runtimes,
                       );
                     }
                   }
@@ -372,10 +379,15 @@ class _SeasonTileState extends ConsumerState<_SeasonTile> {
                 final episodeNumbers = detail.episodes
                     .map((e) => e.episodeNumber)
                     .toList();
+                final runtimes = {
+                  for (final e in detail.episodes)
+                    e.episodeNumber: e.runtime,
+                };
                 await notifier.markSeasonWatched(
                   widget.showId,
                   widget.season.seasonNumber,
                   episodeNumbers,
+                  runtimes: runtimes,
                 );
               }
             },
@@ -534,10 +546,15 @@ class _SeasonEpisodes extends ConsumerWidget {
                           final episodeNumbers = detail.episodes
                               .map((e) => e.episodeNumber)
                               .toList();
+                          final runtimes = {
+                            for (final e in detail.episodes)
+                              e.episodeNumber: e.runtime,
+                          };
                           await notifier.markSeasonWatched(
                             showId,
                             s.seasonNumber,
                             episodeNumbers,
+                            runtimes: runtimes,
                           );
                         }
 
@@ -546,10 +563,15 @@ class _SeasonEpisodes extends ConsumerWidget {
                           ...unwatchedInThisSeason,
                           episode.episodeNumber,
                         ];
+                        final runtimes = {
+                          for (final e in season.episodes)
+                            e.episodeNumber: e.runtime,
+                        };
                         await notifier.markSeasonWatched(
                           showId,
                           seasonNumber,
                           allEpisodesThisSeason,
+                          runtimes: runtimes,
                         );
                       } else {
                         // Just mark this episode
@@ -558,6 +580,7 @@ class _SeasonEpisodes extends ConsumerWidget {
                           seasonNumber,
                           episode.episodeNumber,
                           true,
+                          runtime: episode.runtime,
                         );
                       }
                     } else {
@@ -567,6 +590,7 @@ class _SeasonEpisodes extends ConsumerWidget {
                         seasonNumber,
                         episode.episodeNumber,
                         true,
+                        runtime: episode.runtime,
                       );
                     }
                   }
@@ -592,6 +616,133 @@ class _SeasonEpisodes extends ConsumerWidget {
       error: (error, _) => Padding(
         padding: const EdgeInsets.all(16),
         child: Text('Error: $error'),
+      ),
+    );
+  }
+}
+
+/// Buttons for movies: Add to list -> Mark as watched -> Remove
+class _MovieButtons extends ConsumerWidget {
+  const _MovieButtons({required this.media});
+
+  final MediaResult media;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final libraryItemAsync = ref.watch(
+      libraryItemProvider((tmdbId: media.id, mediaType: MediaType.movie)),
+    );
+
+    return libraryItemAsync.when(
+      data: (item) {
+        if (item == null) {
+          // Not in library - show "Add to my list"
+          return FilledButton.icon(
+            onPressed: () async {
+              final notifier = ref.read(libraryNotifierProvider);
+              await notifier.addToLibrary(media);
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('Add to my list'),
+          );
+        } else if (!item.isWatched) {
+          // In library but not watched - show "Mark as watched" + remove
+          return Column(
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () async {
+                    final notifier = ref.read(libraryNotifierProvider);
+                    await notifier.markMovieAsWatched(media.id);
+                  },
+                  icon: const Icon(Icons.check),
+                  label: const Text('Mark as watched'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final notifier = ref.read(libraryNotifierProvider);
+                    await notifier.removeFromLibrary(media.id, media.mediaType);
+                  },
+                  icon: const Icon(Icons.remove),
+                  label: const Text('Remove from list'),
+                ),
+              ),
+            ],
+          );
+        } else {
+          // Watched - show "Watched" indicator + unwatch + remove options
+          return Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: Colors.green.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.green),
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.check_circle, color: Colors.green),
+                    SizedBox(width: 8),
+                    Text(
+                      'Watched',
+                      style: TextStyle(
+                        color: Colors.green,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final notifier = ref.read(libraryNotifierProvider);
+                        await notifier.markMovieAsUnwatched(media.id);
+                      },
+                      child: const Text('Mark unwatched'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final notifier = ref.read(libraryNotifierProvider);
+                        await notifier.removeFromLibrary(media.id, media.mediaType);
+                      },
+                      child: const Text('Remove'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        }
+      },
+      loading: () => const FilledButton(
+        onPressed: null,
+        child: SizedBox(
+          height: 20,
+          width: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      ),
+      error: (_, __) => FilledButton.icon(
+        onPressed: () async {
+          final notifier = ref.read(libraryNotifierProvider);
+          await notifier.addToLibrary(media);
+        },
+        icon: const Icon(Icons.add),
+        label: const Text('Add to my list'),
       ),
     );
   }

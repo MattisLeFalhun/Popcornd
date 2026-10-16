@@ -16,6 +16,8 @@ class LibraryItem {
     required this.addedAt,
     this.status,
     this.totalEpisodes,
+    this.runtime,
+    this.watchedAt,
   });
 
   /// Local database ID (auto-incremented).
@@ -40,14 +42,24 @@ class LibraryItem {
   /// Total number of episodes for TV shows.
   final int? totalEpisodes;
 
+  /// Runtime in minutes (for movies).
+  final int? runtime;
+
+  /// When the user marked this movie as watched (null = not watched yet).
+  final DateTime? watchedAt;
+
   /// Whether the show has finished airing (Ended or Canceled).
   bool get isEnded => status == 'Ended' || status == 'Canceled';
+
+  /// Whether this movie has been watched.
+  bool get isWatched => watchedAt != null;
 
   /// Create a [LibraryItem] from a [MediaResult] (when adding to library).
   factory LibraryItem.fromMediaResult(
     MediaResult result, {
     String? status,
     int? totalEpisodes,
+    int? runtime,
   }) {
     return LibraryItem(
       id: null,
@@ -61,11 +73,14 @@ class LibraryItem {
       addedAt: DateTime.now(),
       status: status,
       totalEpisodes: totalEpisodes,
+      runtime: runtime,
+      watchedAt: null,
     );
   }
 
   /// Create a [LibraryItem] from a database row.
   factory LibraryItem.fromMap(Map<String, dynamic> map) {
+    final watchedAtStr = map['watched_at'] as String?;
     return LibraryItem(
       id: map['id'] as int?,
       tmdbId: map['tmdb_id'] as int,
@@ -78,6 +93,8 @@ class LibraryItem {
       addedAt: DateTime.parse(map['added_at'] as String),
       status: map['status'] as String?,
       totalEpisodes: map['total_episodes'] as int?,
+      runtime: map['runtime'] as int?,
+      watchedAt: watchedAtStr != null ? DateTime.parse(watchedAtStr) : null,
     );
   }
 
@@ -95,6 +112,8 @@ class LibraryItem {
       'added_at': addedAt.toIso8601String(),
       'status': status,
       'total_episodes': totalEpisodes,
+      'runtime': runtime,
+      'watched_at': watchedAt?.toIso8601String(),
     };
   }
 

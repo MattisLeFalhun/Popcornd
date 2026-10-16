@@ -60,11 +60,17 @@ class EpisodeWatchNotifier {
 
   final Ref _ref;
 
-  Future<void> toggleEpisode(int showId, int seasonNumber, int episodeNumber, bool watched) async {
+  Future<void> toggleEpisode(
+    int showId,
+    int seasonNumber,
+    int episodeNumber,
+    bool watched, {
+    int? runtime,
+  }) async {
     final repository = _ref.read(episodeWatchRepositoryProvider);
 
     if (watched) {
-      await repository.markAsWatched(showId, seasonNumber, episodeNumber);
+      await repository.markAsWatched(showId, seasonNumber, episodeNumber, runtime: runtime);
     } else {
       await repository.markAsUnwatched(showId, seasonNumber, episodeNumber);
     }
@@ -72,9 +78,14 @@ class EpisodeWatchNotifier {
     _ref.read(episodeWatchRefreshProvider.notifier).state++;
   }
 
-  Future<void> markSeasonWatched(int showId, int seasonNumber, List<int> episodeNumbers) async {
+  Future<void> markSeasonWatched(
+    int showId,
+    int seasonNumber,
+    List<int> episodeNumbers, {
+    Map<int, int?>? runtimes,
+  }) async {
     final repository = _ref.read(episodeWatchRepositoryProvider);
-    await repository.markSeasonAsWatched(showId, seasonNumber, episodeNumbers);
+    await repository.markSeasonAsWatched(showId, seasonNumber, episodeNumbers, runtimes: runtimes);
     _ref.read(episodeWatchRefreshProvider.notifier).state++;
   }
 

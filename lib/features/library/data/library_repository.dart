@@ -10,16 +10,19 @@ class LibraryRepository {
 
   /// Add a media item to the library. Returns true if added, false if already exists.
   /// For TV shows, pass [status] and [totalEpisodes] from the TMDb API.
+  /// For movies, pass [runtime] from the TMDb API.
   Future<bool> addToLibrary(
     MediaResult media, {
     String? status,
     int? totalEpisodes,
+    int? runtime,
   }) async {
     final db = await _db.database;
     final item = LibraryItem.fromMediaResult(
       media,
       status: status,
       totalEpisodes: totalEpisodes,
+      runtime: runtime,
     );
 
     try {
@@ -40,6 +43,55 @@ class LibraryRepository {
       where: 'tmdb_id = ? AND media_type = ?',
       whereArgs: [tmdbId, 'tv'],
     );
+  }
+
+  /// Mark a movie as watched.
+  Future<void> markMovieAsWatched(int tmdbId) async {
+    final db = await _db.database;
+    await db.update(
+      'library',
+      {'watched_at': DateTime.now().toIso8601String()},
+      where: 'tmdb_id = ? AND media_type = ?',
+      whereArgs: [tmdbId, 'movie'],
+    );
+  }
+
+  /// Mark a movie as not watched.
+  Future<void> markMovieAsUnwatched(int tmdbId) async {
+    final db = await _db.database;
+    await db.update(
+      'library',
+      {'watched_at': null},
+      where: 'tmdb_id = ? AND media_type = ?',
+      whereArgs: [tmdbId, 'movie'],
+    );
+  }
+
+  /// Get a single library item by TMDb ID and type.
+  Future<LibraryItem?> getItem(int tmdbId, MediaType mediaType) async {
+    final db = await _db.database;
+    final type = mediaType == MediaType.movie ? 'movie' : 'tv';
+
+    final results = await db.query(
+      'library',
+      where: 'tmdb_id = ? AND media_type = ?',
+      whereArgs: [tmdbId, type],
+      limit: 1,
+    );
+
+    if (results.isEmpty) return null;
+    return LibraryItem.fromMap(results.first);
+  }
+
+  /// Get total runtime of watched movies in minutes.
+  Future<int> getTotalWatchedMoviesRuntime() async {
+    final db = await _db.database;
+    final result = await db.rawQuery('''
+      SELECT COALESCE(SUM(runtime), 0) as total
+      FROM library
+      WHERE media_type = 'movie' AND watched_at IS NOT NULL AND runtime IS NOT NULL
+    ''');
+    return (result.first['total'] as num).toInt();
   }
 
   /// Remove a media item from the library by TMDb ID and type.
