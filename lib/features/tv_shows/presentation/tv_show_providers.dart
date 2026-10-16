@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/network/tmdb_client.dart';
+import '../../library/data/models/library_item.dart';
+import '../../library/presentation/library_providers.dart';
 import '../data/episode_watch_repository.dart';
 import '../data/models/tv_show_detail.dart';
 import '../data/tv_show_repository.dart';
@@ -86,4 +88,77 @@ class EpisodeWatchNotifier {
 /// Provider for the episode watch notifier.
 final episodeWatchNotifierProvider = Provider<EpisodeWatchNotifier>((ref) {
   return EpisodeWatchNotifier(ref);
+});
+
+/// Watch status category for a TV show.
+enum TvShowCategory {
+  /// In progress - watched < total episodes (orange bar)
+  watching,
+
+  /// Fully watched but show still airing (green bar)
+  upToDate,
+
+  /// Fully watched and show has ended (purple bar)
+  completed,
+}
+
+/// A TV show with its category and watched count.
+class CategorizedTvShow {
+  const CategorizedTvShow({
+    required this.item,
+    required this.category,
+    required this.watchedCount,
+  });
+
+  final LibraryItem item;
+  final TvShowCategory category;
+  final int watchedCount;
+}
+
+/// Provider for all watched counts across all shows.
+final allWatchedCountsProvider = FutureProvider<Map<int, int>>((ref) async {
+  ref.watch(episodeWatchRefreshProvider);
+  final repository = ref.watch(episodeWatchRepositoryProvider);
+  return repository.getAllWatchedCounts();
+});
+
+/// Provider that categorizes all TV shows in the library.
+final categorizedTvShowsProvider = FutureProvider<Map<TvShowCategory, List<CategorizedTvShow>>>((ref) async {
+  ref.watch(libraryRefreshProvider);
+  ref.watch(episodeWatchRefreshProvider);
+
+  final tvShowsAsync = ref.watch(tvShowsLibraryProvider);
+  final watchedCountsAsync = ref.watch(allWatchedCountsProvider);
+
+  final tvShows = tvShowsAsync.valueOrNull ?? [];
+  final watchedCounts = watchedCountsAsync.valueOrNull ?? {};
+
+  final categorized = <TvShowCategory, List<CategorizedTvShow>>{
+    TvShowCategory.watching: [],
+    TvShowCategory.upToDate: [],
+    TvShowCategory.completed: [],
+  };
+
+  for (final show in tvShows) {
+    final watchedCount = watchedCounts[show.tmdbId] ?? 0;
+    final totalCount = show.totalEpisodes ?? 0;
+    final isFullyWatched = totalCount > 0 && watchedCount >= totalCount;
+
+    final TvShowCategory category;
+    if (!isFullyWatched) {
+      category = TvShowCategory.watching;
+    } else if (show.isEnded) {
+      category = TvShowCategory.completed;
+    } else {
+      category = TvShowCategory.upToDate;
+    }
+
+    categorized[category]!.add(CategorizedTvShow(
+      item: show,
+      category: category,
+      watchedCount: watchedCount,
+    ));
+  }
+
+  return categorized;
 });

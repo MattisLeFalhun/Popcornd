@@ -110,4 +110,19 @@ class EpisodeWatchRepository {
       whereArgs: [showTmdbId],
     );
   }
+
+  /// Get watched counts for all shows in the database.
+  /// Returns a map of showTmdbId -> watched count.
+  Future<Map<int, int>> getAllWatchedCounts() async {
+    final db = await _db.database;
+    final results = await db.rawQuery('''
+      SELECT show_tmdb_id, COUNT(*) as count
+      FROM watched_episodes
+      GROUP BY show_tmdb_id
+    ''');
+    return {
+      for (final row in results)
+        row['show_tmdb_id'] as int: row['count'] as int,
+    };
+  }
 }
