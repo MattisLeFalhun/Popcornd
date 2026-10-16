@@ -27,7 +27,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Widget build(BuildContext context) {
     final query = ref.watch(searchQueryProvider);
     final resultsAsync = ref.watch(searchResultsProvider);
-    final recommendationsAsync = ref.watch(recommendationsProvider);
+    final trendingAsync = ref.watch(trendingProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -67,7 +67,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             if (!TmdbConfig.hasApiKey) const _MissingApiKeyBanner(),
             Expanded(
               child: query.trim().isEmpty
-                  ? _buildRecommendations(context, recommendationsAsync)
+                  ? _buildTrending(context, trendingAsync)
                   : _buildSearchResults(context, resultsAsync),
             ),
           ],
@@ -93,11 +93,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     };
   }
 
-  Widget _buildRecommendations(
+  Widget _buildTrending(
     BuildContext context,
-    AsyncValue<List<MediaResult>> recommendationsAsync,
+    AsyncValue<List<MediaResult>> trendingAsync,
   ) {
-    return switch (recommendationsAsync) {
+    return switch (trendingAsync) {
       AsyncData(:final value) when value.isEmpty => const Center(
           child: Text(
             'Search for a movie or TV show to get started.',
