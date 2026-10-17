@@ -24,23 +24,29 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
 });
 
 /// Provider for the list of saved movies.
-/// Automatically refreshes when [libraryRefreshProvider] changes.
+/// Automatically refreshes when [moviesRefreshProvider] changes.
 final moviesLibraryProvider = FutureProvider<List<LibraryItem>>((ref) async {
-  ref.watch(libraryRefreshProvider);
+  ref.watch(moviesRefreshProvider);
   final repository = ref.watch(libraryRepositoryProvider);
   return repository.getMovies();
 });
 
 /// Provider for the list of saved TV shows.
-/// Automatically refreshes when [libraryRefreshProvider] changes.
+/// Automatically refreshes when [tvShowsRefreshProvider] changes.
 final tvShowsLibraryProvider = FutureProvider<List<LibraryItem>>((ref) async {
-  ref.watch(libraryRefreshProvider);
+  ref.watch(tvShowsRefreshProvider);
   final repository = ref.watch(libraryRepositoryProvider);
   return repository.getTvShows();
 });
 
-/// A simple state provider that can be incremented to trigger a refresh
-/// of the library providers.
+/// Refresh trigger for movies list only.
+final moviesRefreshProvider = StateProvider<int>((ref) => 0);
+
+/// Refresh trigger for TV shows list only.
+final tvShowsRefreshProvider = StateProvider<int>((ref) => 0);
+
+/// Legacy provider that triggers both - use specific ones when possible.
+/// @deprecated Use [moviesRefreshProvider] or [tvShowsRefreshProvider] instead.
 final libraryRefreshProvider = StateProvider<int>((ref) => 0);
 
 /// Helper class for library actions that automatically refreshes the UI.
@@ -50,62 +56,66 @@ class LibraryNotifier {
   final Ref _ref;
 
   /// Add media to library and refresh the lists.
-  /// For TV shows, fetches the show details to get status and episode count.
-  /// For movies, fetches runtime.
+  /// Adds immediately for instant feedback, then fetches extra details in background.
   Future<bool> addToLibrary(MediaResult media) async {
     final repository = _ref.read(libraryRepositoryProvider);
 
-    String? status;
-    int? totalEpisodes;
-    int? runtime;
-
-    // For TV shows, fetch details to get status and total episode count
-    if (media.mediaType == MediaType.tvShow) {
-      try {
-        final tvShowRepo = _ref.read(tvShowRepositoryProvider);
-        final detail = await tvShowRepo.getTvShowDetail(media.id);
-        status = detail.status;
-        totalEpisodes = detail.numberOfEpisodes;
-      } catch (_) {
-        // If we can't fetch details, continue without them
-      }
-    }
-
-    // For movies, fetch runtime
-    if (media.mediaType == MediaType.movie) {
-      try {
-        final movieRepo = _ref.read(movieRepositoryProvider);
-        final detail = await movieRepo.getMovieDetail(media.id);
-        runtime = detail.runtime;
-      } catch (_) {
-        // If we can't fetch details, continue without them
-      }
-    }
-
-    final success = await repository.addToLibrary(
-      media,
-      status: status,
-      totalEpisodes: totalEpisodes,
-      runtime: runtime,
-    );
+    // Add to library immediately for instant feedback
+    final success = await repository.addToLibrary(media);
     if (success) {
-      _ref.read(libraryRefreshProvider.notifier).state++;
+      // Refresh only the relevant list
+      if (media.mediaType == MediaType.movie) {
+        _ref.read(moviesRefreshProvider.notifier).state++;
+      } else {
+        _ref.read(tvShowsRefreshProvider.notifier).state++;
+      }
+
+      // Fetch extra details in background (non-blocking)
+      _fetchAndUpdateDetails(media);
     }
     return success;
+  }
+
+  /// Fetches runtime/status from TMDb and updates the library record.
+  /// Runs in background - does not block the UI.
+  Future<void> _fetchAndUpdateDetails(MediaResult media) async {
+    final repository = _ref.read(libraryRepositoryProvider);
+
+    try {
+      if (media.mediaType == MediaType.tvShow) {
+        final tvShowRepo = _ref.read(tvShowRepositoryProvider);
+        final detail = await tvShowRepo.getTvShowDetail(media.id);
+        await repository.updateTvShowInfo(
+          media.id,
+          detail.status,
+          detail.numberOfEpisodes,
+        );
+        _ref.read(tvShowsRefreshProvider.notifier).state++;
+      } else if (media.mediaType == MediaType.movie) {
+        final movieRepo = _ref.read(movieRepositoryProvider);
+        final detail = await movieRepo.getMovieDetail(media.id);
+        if (detail.runtime != null) {
+          await repository.updateMovieRuntime(media.id, detail.runtime!);
+          // No need to refresh UI for runtime - it's only used for stats
+        }
+      }
+    } catch (_) {
+      // Network error - details will be missing but library entry exists
+    }
   }
 
   /// Mark a movie as watched.
   Future<void> markMovieAsWatched(int tmdbId) async {
     final repository = _ref.read(libraryRepositoryProvider);
     await repository.markMovieAsWatched(tmdbId);
-    _ref.read(libraryRefreshProvider.notifier).state++;
+    _ref.read(moviesRefreshProvider.notifier).state++;
   }
 
   /// Mark a movie as not watched.
   Future<void> markMovieAsUnwatched(int tmdbId) async {
     final repository = _ref.read(libraryRepositoryProvider);
     await repository.markMovieAsUnwatched(tmdbId);
-    _ref.read(libraryRefreshProvider.notifier).state++;
+    _ref.read(moviesRefreshProvider.notifier).state++;
   }
 
   /// Remove media from library and refresh the lists.
@@ -113,7 +123,12 @@ class LibraryNotifier {
     final repository = _ref.read(libraryRepositoryProvider);
     final success = await repository.removeFromLibrary(tmdbId, mediaType);
     if (success) {
-      _ref.read(libraryRefreshProvider.notifier).state++;
+      // Refresh only the relevant list
+      if (mediaType == MediaType.movie) {
+        _ref.read(moviesRefreshProvider.notifier).state++;
+      } else {
+        _ref.read(tvShowsRefreshProvider.notifier).state++;
+      }
     }
     return success;
   }
@@ -135,7 +150,12 @@ final libraryNotifierProvider = Provider<LibraryNotifier>((ref) {
 final isInLibraryProvider =
     FutureProvider.family<bool, ({int tmdbId, MediaType mediaType})>(
   (ref, params) async {
-    ref.watch(libraryRefreshProvider);
+    // Watch the specific provider for this media type
+    if (params.mediaType == MediaType.movie) {
+      ref.watch(moviesRefreshProvider);
+    } else {
+      ref.watch(tvShowsRefreshProvider);
+    }
     final repository = ref.watch(libraryRepositoryProvider);
     return repository.isInLibrary(params.tmdbId, params.mediaType);
   },
@@ -146,7 +166,12 @@ final isInLibraryProvider =
 final libraryItemProvider =
     FutureProvider.family<LibraryItem?, ({int tmdbId, MediaType mediaType})>(
   (ref, params) async {
-    ref.watch(libraryRefreshProvider);
+    // Watch the specific provider for this media type
+    if (params.mediaType == MediaType.movie) {
+      ref.watch(moviesRefreshProvider);
+    } else {
+      ref.watch(tvShowsRefreshProvider);
+    }
     final repository = ref.watch(libraryRepositoryProvider);
     return repository.getItem(params.tmdbId, params.mediaType);
   },

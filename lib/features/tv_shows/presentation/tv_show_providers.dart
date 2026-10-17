@@ -3,7 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/network/tmdb_client.dart';
 import '../../library/data/models/library_item.dart';
-import '../../library/presentation/library_providers.dart';
+import '../../library/presentation/library_providers.dart'
+    show tvShowsRefreshProvider, tvShowsLibraryProvider;
 import '../data/episode_watch_repository.dart';
 import '../data/models/tv_show_detail.dart';
 import '../data/tv_show_repository.dart';
@@ -135,7 +136,7 @@ final allWatchedCountsProvider = FutureProvider<Map<int, int>>((ref) async {
 
 /// Provider that categorizes all TV shows in the library.
 final categorizedTvShowsProvider = FutureProvider<Map<TvShowCategory, List<CategorizedTvShow>>>((ref) async {
-  ref.watch(libraryRefreshProvider);
+  ref.watch(tvShowsRefreshProvider);
   ref.watch(episodeWatchRefreshProvider);
 
   final tvShowsAsync = ref.watch(tvShowsLibraryProvider);

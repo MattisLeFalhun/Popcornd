@@ -45,6 +45,17 @@ class LibraryRepository {
     );
   }
 
+  /// Update the runtime for a movie.
+  Future<void> updateMovieRuntime(int tmdbId, int runtime) async {
+    final db = await _db.database;
+    await db.update(
+      'library',
+      {'runtime': runtime},
+      where: 'tmdb_id = ? AND media_type = ?',
+      whereArgs: [tmdbId, 'movie'],
+    );
+  }
+
   /// Mark a movie as watched.
   Future<void> markMovieAsWatched(int tmdbId) async {
     final db = await _db.database;
