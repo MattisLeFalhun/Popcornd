@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
@@ -55,6 +57,15 @@ class LibraryNotifier {
 
   final Ref _ref;
 
+  /// Triggers a refresh for the appropriate media type list.
+  void _refreshForType(MediaType mediaType) {
+    if (mediaType == MediaType.movie) {
+      _ref.read(moviesRefreshProvider.notifier).state++;
+    } else {
+      _ref.read(tvShowsRefreshProvider.notifier).state++;
+    }
+  }
+
   /// Add media to library and refresh the lists.
   /// Adds immediately for instant feedback, then fetches extra details in background.
   Future<bool> addToLibrary(MediaResult media) async {
@@ -63,15 +74,10 @@ class LibraryNotifier {
     // Add to library immediately for instant feedback
     final success = await repository.addToLibrary(media);
     if (success) {
-      // Refresh only the relevant list
-      if (media.mediaType == MediaType.movie) {
-        _ref.read(moviesRefreshProvider.notifier).state++;
-      } else {
-        _ref.read(tvShowsRefreshProvider.notifier).state++;
-      }
+      _refreshForType(media.mediaType);
 
       // Fetch extra details in background (non-blocking)
-      _fetchAndUpdateDetails(media);
+      unawaited(_fetchAndUpdateDetails(media));
     }
     return success;
   }
@@ -90,13 +96,14 @@ class LibraryNotifier {
           detail.status,
           detail.numberOfEpisodes,
         );
-        _ref.read(tvShowsRefreshProvider.notifier).state++;
+        // Refresh to show updated status/episode count in progress bars
+        _refreshForType(MediaType.tvShow);
       } else if (media.mediaType == MediaType.movie) {
         final movieRepo = _ref.read(movieRepositoryProvider);
         final detail = await movieRepo.getMovieDetail(media.id);
         if (detail.runtime != null) {
           await repository.updateMovieRuntime(media.id, detail.runtime!);
-          // No need to refresh UI for runtime - it's only used for stats
+          // No refresh needed - runtime only used for profile stats
         }
       }
     } catch (_) {
@@ -108,14 +115,14 @@ class LibraryNotifier {
   Future<void> markMovieAsWatched(int tmdbId) async {
     final repository = _ref.read(libraryRepositoryProvider);
     await repository.markMovieAsWatched(tmdbId);
-    _ref.read(moviesRefreshProvider.notifier).state++;
+    _refreshForType(MediaType.movie);
   }
 
   /// Mark a movie as not watched.
   Future<void> markMovieAsUnwatched(int tmdbId) async {
     final repository = _ref.read(libraryRepositoryProvider);
     await repository.markMovieAsUnwatched(tmdbId);
-    _ref.read(moviesRefreshProvider.notifier).state++;
+    _refreshForType(MediaType.movie);
   }
 
   /// Remove media from library and refresh the lists.
@@ -123,12 +130,7 @@ class LibraryNotifier {
     final repository = _ref.read(libraryRepositoryProvider);
     final success = await repository.removeFromLibrary(tmdbId, mediaType);
     if (success) {
-      // Refresh only the relevant list
-      if (mediaType == MediaType.movie) {
-        _ref.read(moviesRefreshProvider.notifier).state++;
-      } else {
-        _ref.read(tvShowsRefreshProvider.notifier).state++;
-      }
+      _refreshForType(mediaType);
     }
     return success;
   }
