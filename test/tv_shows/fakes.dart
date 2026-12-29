@@ -83,8 +83,15 @@ class FakeLibraryRepository extends Fake implements LibraryRepository {
 
   final Map<int, LibraryItem> items;
 
+  /// Number of [updateTvShowInfo] calls.
+  int updates = 0;
+
   @override
   Future<List<LibraryItem>> getTvShows() async => items.values.toList();
+
+  @override
+  Future<bool> isInLibrary(int tmdbId, MediaType mediaType) async =>
+      items.containsKey(tmdbId);
 
   @override
   Future<bool> addToLibrary(
@@ -104,6 +111,7 @@ class FakeLibraryRepository extends Fake implements LibraryRepository {
     int totalEpisodes, {
     AiringInfo? airing,
   }) async {
+    updates++;
     final old = items[tmdbId];
     if (old == null) return;
     items[tmdbId] = libraryShow(
@@ -119,6 +127,9 @@ class FakeTvShowRepository extends Fake implements TvShowRepository {
   final details = <int, TvShowDetail>{};
   final seasons = <int, Season>{};
 
+  /// Takes precedence over [seasons], for shows with several of them.
+  final numberedSeasons = <(int, int), Season>{};
+
   /// Ids of the shows whose details were requested, in order.
   final requested = <int>[];
   final failing = <int>{};
@@ -127,6 +138,9 @@ class FakeTvShowRepository extends Fake implements TvShowRepository {
 
   /// When set, detail requests wait for it.
   Future<void>? gate;
+
+  /// When set, season requests wait for it.
+  Future<void>? seasonGate;
 
   @override
   Future<TvShowDetail> getTvShowDetail(int tvShowId) async {
@@ -139,8 +153,9 @@ class FakeTvShowRepository extends Fake implements TvShowRepository {
   @override
   Future<Season> getSeasonDetail(int tvShowId, int seasonNumber) async {
     seasonRequests++;
+    await seasonGate;
     if (failSeasons) throw Exception('offline');
-    return seasons[tvShowId]!;
+    return numberedSeasons[(tvShowId, seasonNumber)] ?? seasons[tvShowId]!;
   }
 }
 
@@ -150,6 +165,46 @@ class FakeEpisodeWatchRepository extends Fake
 
   @override
   Future<Map<int, int>> getAllWatchedAiredCounts() async => Map.of(counts);
+
+  /// Watched (season, episode) pairs, of a single show.
+  final watched = <(int, int)>{};
+
+  /// Every episode written, in order, so that rewrites show up.
+  final written = <(int, int)>[];
+
+  @override
+  Future<Set<(int, int)>> getWatchedEpisodes(int showTmdbId) async =>
+      Set.of(watched);
+
+  @override
+  Future<void> markAsWatched(int showTmdbId, int seasonNumber, int episodeNumber,
+      {int? runtime}) async {
+    watched.add((seasonNumber, episodeNumber));
+    written.add((seasonNumber, episodeNumber));
+  }
+
+  @override
+  Future<void> markAsUnwatched(
+      int showTmdbId, int seasonNumber, int episodeNumber) async {
+    watched.remove((seasonNumber, episodeNumber));
+  }
+
+  @override
+  Future<void> markSeasonAsWatched(
+    int showTmdbId,
+    int seasonNumber,
+    List<int> episodeNumbers, {
+    Map<int, int?>? runtimes,
+  }) async {
+    for (final number in episodeNumbers) {
+      await markAsWatched(showTmdbId, seasonNumber, number);
+    }
+  }
+
+  @override
+  Future<void> markSeasonAsUnwatched(int showTmdbId, int seasonNumber) async {
+    watched.removeWhere((w) => w.$1 == seasonNumber);
+  }
 }
 
 List<Override> fakeOverrides({

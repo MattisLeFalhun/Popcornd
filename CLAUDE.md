@@ -68,6 +68,7 @@ React background, based in Nantes). Android only for now — no iOS target.
 - `cached_network_image` — poster/backdrop image loading + caching
 - `sqflite` + `path_provider` — local SQLite database for user's library
 - `flutter_lints` — lint rules (dev dependency)
+- `sqflite_common_ffi` — runs SQLite on the host in tests (dev dependency)
 
 ## Architecture
 
@@ -87,8 +88,10 @@ lib/
       app_router.dart           — go_router config, StatefulShellRoute for bottom nav
     theme/
       app_theme.dart            — dark Material 3 theme
+    utils/
+      air_dates.dart            — parsing/formatting of TMDb air dates
     widgets/
-      shell_scaffold.dart       — bottom nav bar shared by every tab
+      shell_scaffold.dart       — bottom nav bar shared by every tab; refreshes shows on the TV Shows tab
   features/
     search/
       data/
@@ -110,12 +113,15 @@ lib/
       presentation/movies_screen.dart   — grid of user's saved movies
     tv_shows/
       data/
+        airing.dart                     — rules for what has aired, show categories
         models/tv_show_detail.dart      — TV show, season, episode models
         tv_show_repository.dart         — fetches TV show details from TMDb
         episode_watch_repository.dart   — CRUD for watched episodes
       presentation/
         tv_shows_screen.dart            — grid of user's saved TV shows
         tv_show_providers.dart          — Riverpod providers for TV show state
+        tv_show_refresher.dart          — keeps stored airing progress up to date
+        widgets/episodes_section.dart   — seasons and episodes on the detail screen
     profile/
       presentation/profile_screen.dart  — placeholder, not built out yet
   shared/
@@ -123,6 +129,7 @@ lib/
       media_poster_card.dart  — reusable poster tile (used by search, later by lists)
 test/
   widget_test.dart            — smoke test that the app boots
+  core/, details/, tv_shows/  — unit and widget tests (tv_shows/fakes.dart: fake repositories)
 docs/
   solutions/                  — documented solutions to past problems (bugs, best practices), organized by category with YAML frontmatter (module, tags, problem_type)
 ```
@@ -144,17 +151,37 @@ Built:
 - **Media detail screen**: poster, title, year, rating, overview. For movies:
   "Add to my list" → "Mark as watched" flow. For TV shows: expandable seasons
   with checkable episodes.
-- **Local library persistence**: SQLite database (v5) stores movies/shows with
+- **Local library persistence**: SQLite database (v6) stores movies/shows with
   watch status. Database migrations are idempotent for retrocompatibility.
+  v6 adds three nullable columns to `library`, filled for TV shows:
+  `aired_episodes`, `last_aired_season`, `last_aired_episode`. Null means
+  unknown (not refreshed since the upgrade), and all episodes then count.
 - **Movies tab**: organized into "To Watch" (blue) and "Watched" (green) sections.
 - **TV Shows tab**: organized into "Watching" (orange), "Up to Date" (green),
   and "Completed" (purple) sections with color-coded progress bars.
+- **Aired-only status**: counters, progress bars and categories use aired
+  episodes only. A show is "Up to Date" when all aired episodes are watched,
+  and "Completed" only if it has also ended with nothing left to air. Watched
+  episodes that have not aired yet are kept, but not counted until they air.
+- **Upcoming episodes**: an episode airing after today (device's local date)
+  shows its date and a lock, and cannot be marked as watched; one already
+  marked can still be unmarked. A season with nothing aired is greyed out and
+  locked, with "Coming <date>" when its date is in the future. Dates read
+  `Mar 14, 2027`.
 - **Episode tracking**: mark individual episodes or entire seasons as watched.
   Dialog prompts to mark previous unwatched episodes/seasons when marking later
-  ones. Episode runtime stored for watch time calculation.
+  ones. Episode runtime stored for watch time calculation. Bulk marking goes
+  through `episodesToMark`: it never rewrites watched rows, and skips future
+  episodes and undated ones past the last aired episode (the latter can only
+  be marked individually).
+- **Refresh policy**: show info and airing progress are fetched again (a) when
+  a show is added, (b) once each time the detail screen of a library show is
+  opened, and (c) when the TV Shows tab is shown, at most every 6 hours, for
+  shows that may have changed (not ended, airing unknown, or episodes left to
+  air). A failed refresh leaves the stored values and cached data as they are.
 - **Profile tab**: shows total watch time stats for TV shows and movies,
   formatted as months/days/hours, with episode/movie counts.
-- Basic widget smoke test.
+- Unit and widget tests, without network access.
 
 **Not built yet**:
 1. Data export feature (JSON export for easy backup/portability).

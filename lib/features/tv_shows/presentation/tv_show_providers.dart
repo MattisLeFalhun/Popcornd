@@ -71,15 +71,6 @@ final watchedEpisodesProvider = FutureProvider.family<Set<(int, int)>, int>(
   },
 );
 
-/// Provider for watched episode count of a show.
-final watchedCountProvider = FutureProvider.family<int, int>(
-  (ref, showId) async {
-    ref.watch(episodeWatchRefreshProvider);
-    final repository = ref.watch(episodeWatchRepositoryProvider);
-    return repository.getWatchedCount(showId);
-  },
-);
-
 /// A simple state provider to trigger refresh of watched episodes.
 final episodeWatchRefreshProvider = StateProvider<int>((ref) => 0);
 
@@ -107,15 +98,41 @@ class EpisodeWatchNotifier {
     _ref.read(episodeWatchRefreshProvider.notifier).state++;
   }
 
-  Future<void> markSeasonWatched(
+  /// Marks as watched what [episodesToMark] selects in a season, so rows
+  /// already watched are not rewritten.
+  Future<void> markAiredEpisodes(
     int showId,
     int seasonNumber,
-    List<int> episodeNumbers, {
-    Map<int, int?>? runtimes,
+    AiringInfo? airing, {
+    int? before,
   }) async {
-    final repository = _ref.read(episodeWatchRepositoryProvider);
-    await repository.markSeasonAsWatched(showId, seasonNumber, episodeNumbers, runtimes: runtimes);
+    final season = await _loadSeason(showId, seasonNumber);
+    final episodes = episodesToMark(
+      season,
+      await _ref.read(watchedEpisodesProvider(showId).future),
+      airing,
+      _ref.read(clockProvider)(),
+      before: before,
+    );
+    if (episodes.isEmpty) return;
+
+    await _ref.read(episodeWatchRepositoryProvider).markSeasonAsWatched(
+      showId,
+      seasonNumber,
+      [for (final e in episodes) e.episodeNumber],
+      runtimes: {for (final e in episodes) e.episodeNumber: e.runtime},
+    );
     _ref.read(episodeWatchRefreshProvider.notifier).state++;
+  }
+
+  /// The season with its episodes. A cached one is used even if refetching it
+  /// has failed since.
+  Future<Season> _loadSeason(int showId, int seasonNumber) async {
+    final provider =
+        seasonDetailProvider((showId: showId, seasonNumber: seasonNumber));
+    final cached = _ref.read(provider);
+    if (!cached.isLoading && cached.hasValue) return cached.requireValue;
+    return _ref.read(provider.future);
   }
 
   Future<void> markSeasonUnwatched(int showId, int seasonNumber) async {

@@ -60,16 +60,6 @@ class EpisodeWatchRepository {
         .toSet();
   }
 
-  /// Get count of watched episodes for a show.
-  Future<int> getWatchedCount(int showTmdbId) async {
-    final db = await _db.database;
-    final result = await db.rawQuery(
-      'SELECT COUNT(*) as count FROM watched_episodes WHERE show_tmdb_id = ?',
-      [showTmdbId],
-    );
-    return result.first['count'] as int;
-  }
-
   /// Mark all episodes in a season as watched.
   /// If [runtimes] is provided, it should map episode numbers to their runtimes.
   Future<void> markSeasonAsWatched(

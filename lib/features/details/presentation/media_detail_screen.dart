@@ -7,19 +7,45 @@ import '../../../core/network/tmdb_config.dart';
 import '../../../shared/widgets/tv_progress_bar.dart';
 import '../../library/presentation/library_providers.dart';
 import '../../search/data/models/media_result.dart';
-import '../../tv_shows/data/models/tv_show_detail.dart';
+import '../../tv_shows/data/airing.dart';
 import '../../tv_shows/presentation/tv_show_providers.dart';
+import '../../tv_shows/presentation/tv_show_refresher.dart';
+import '../../tv_shows/presentation/widgets/episodes_section.dart';
 
 /// Detail screen for a movie or TV show, showing poster, title, overview,
 /// and an "Add/Remove" button for the user's library.
 /// For TV shows in the library, also shows seasons and episodes.
-class MediaDetailScreen extends ConsumerWidget {
+class MediaDetailScreen extends ConsumerStatefulWidget {
   const MediaDetailScreen({required this.media, super.key});
 
   final MediaResult media;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MediaDetailScreen> createState() => _MediaDetailScreenState();
+}
+
+class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
+  MediaResult get media => widget.media;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshShow());
+  }
+
+  /// Once per visit, brings a TV show of the library up to date with TMDb.
+  Future<void> _refreshShow() async {
+    if (!mounted || media.mediaType != MediaType.tvShow) return;
+    final isInLibrary = await ref.read(
+      isInLibraryProvider((tmdbId: media.id, mediaType: media.mediaType))
+          .future,
+    );
+    if (!mounted || !isInLibrary) return;
+    await ref.read(tvShowRefresherProvider).refreshShow(media.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final posterUrl = TmdbConfig.posterUrl(media.posterPath);
     final isMovie = media.mediaType == MediaType.movie;
 
@@ -71,6 +97,7 @@ class MediaDetailScreen extends ConsumerWidget {
             // Progress bar for TV shows in library
             if (!isMovie)
               isInLibraryAsync.when(
+                skipLoadingOnReload: true,
                 data: (isInLibrary) => isInLibrary
                     ? _TvShowProgressBar(showId: media.id)
                     : const SizedBox.shrink(),
@@ -86,6 +113,7 @@ class MediaDetailScreen extends ConsumerWidget {
                 child: isMovie
                     ? _MovieButtons(media: media)
                     : isInLibraryAsync.when(
+                        skipLoadingOnReload: true,
                         data: (isInLibrary) => isInLibrary
                             ? _RemoveButton(media: media, isMovie: false)
                             : _AddButton(media: media, isMovie: false),
@@ -162,8 +190,9 @@ class MediaDetailScreen extends ConsumerWidget {
             // Episodes section for TV shows in library
             if (!isMovie)
               isInLibraryAsync.when(
+                skipLoadingOnReload: true,
                 data: (isInLibrary) => isInLibrary
-                    ? _EpisodesSection(showId: media.id)
+                    ? EpisodesSection(showId: media.id)
                     : const SizedBox.shrink(),
                 loading: () => const SizedBox.shrink(),
                 error: (_, __) => const SizedBox.shrink(),
@@ -195,427 +224,6 @@ class MediaDetailScreen extends ConsumerWidget {
             label: 'Profile',
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Section that shows seasons and episodes for a TV show.
-class _EpisodesSection extends ConsumerWidget {
-  const _EpisodesSection({required this.showId});
-
-  final int showId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final showDetailAsync = ref.watch(tvShowDetailProvider(showId));
-    final watchedEpisodesAsync = ref.watch(watchedEpisodesProvider(showId));
-
-    return showDetailAsync.when(
-      data: (showDetail) {
-        final watchedEpisodes = watchedEpisodesAsync.valueOrNull ?? {};
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Row(
-                children: [
-                  Text(
-                    'Episodes',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${watchedEpisodes.length}/${showDetail.numberOfEpisodes}',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Colors.grey,
-                        ),
-                  ),
-                ],
-              ),
-            ),
-            ...showDetail.seasons.map((season) => _SeasonTile(
-                  showId: showId,
-                  season: season,
-                  allSeasons: showDetail.seasons,
-                  watchedEpisodes: watchedEpisodes,
-                )),
-            const SizedBox(height: 16),
-          ],
-        );
-      },
-      loading: () => const Padding(
-        padding: EdgeInsets.all(32),
-        child: Center(child: CircularProgressIndicator()),
-      ),
-      error: (error, _) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text('Error loading episodes: $error'),
-      ),
-    );
-  }
-}
-
-/// Expandable tile for a season showing its episodes.
-class _SeasonTile extends ConsumerStatefulWidget {
-  const _SeasonTile({
-    required this.showId,
-    required this.season,
-    required this.allSeasons,
-    required this.watchedEpisodes,
-  });
-
-  final int showId;
-  final Season season;
-  final List<Season> allSeasons;
-  final Set<(int, int)> watchedEpisodes;
-
-  @override
-  ConsumerState<_SeasonTile> createState() => _SeasonTileState();
-}
-
-class _SeasonTileState extends ConsumerState<_SeasonTile> {
-  bool _isExpanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    // Count watched episodes in this season
-    final watchedInSeason = widget.watchedEpisodes
-        .where((e) => e.$1 == widget.season.seasonNumber)
-        .length;
-    final allWatched = watchedInSeason == widget.season.episodeCount &&
-        widget.season.episodeCount > 0;
-
-    return Column(
-      children: [
-        ListTile(
-          leading: GestureDetector(
-            onTap: () async {
-              final notifier = ref.read(episodeWatchNotifierProvider);
-
-              if (allWatched) {
-                // Just unmark this season
-                await notifier.markSeasonUnwatched(
-                  widget.showId,
-                  widget.season.seasonNumber,
-                );
-              } else {
-                // Check for unwatched previous seasons
-                final unwatchedPreviousSeasons = <Season>[];
-                for (final s in widget.allSeasons) {
-                  if (s.seasonNumber < widget.season.seasonNumber &&
-                      s.seasonNumber > 0) {
-                    // Check if this season is fully watched
-                    final watchedInSeason = widget.watchedEpisodes
-                        .where((e) => e.$1 == s.seasonNumber)
-                        .length;
-                    if (watchedInSeason < s.episodeCount) {
-                      unwatchedPreviousSeasons.add(s);
-                    }
-                  }
-                }
-
-                if (unwatchedPreviousSeasons.isNotEmpty && context.mounted) {
-                  final markPrevious = await showDialog<bool>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: const Text('Mark previous seasons?'),
-                      content: Text(
-                        'You have ${unwatchedPreviousSeasons.length} '
-                        'season${unwatchedPreviousSeasons.length > 1 ? 's' : ''} '
-                        'with unwatched episodes before this one. '
-                        'Mark them as watched too?',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context, false),
-                          child: const Text('No, just this season'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(context, true),
-                          child: const Text('Yes, mark all'),
-                        ),
-                      ],
-                    ),
-                  );
-
-                  if (markPrevious == true) {
-                    // Mark all previous seasons + this one
-                    for (final s in unwatchedPreviousSeasons) {
-                      final detail = await ref.read(
-                        seasonDetailProvider((
-                          showId: widget.showId,
-                          seasonNumber: s.seasonNumber,
-                        )).future,
-                      );
-                      final episodeNumbers = detail.episodes
-                          .map((e) => e.episodeNumber)
-                          .toList();
-                      final runtimes = {
-                        for (final e in detail.episodes)
-                          e.episodeNumber: e.runtime,
-                      };
-                      await notifier.markSeasonWatched(
-                        widget.showId,
-                        s.seasonNumber,
-                        episodeNumbers,
-                        runtimes: runtimes,
-                      );
-                    }
-                  }
-                }
-
-                // Mark this season
-                final detail = await ref.read(
-                  seasonDetailProvider((
-                    showId: widget.showId,
-                    seasonNumber: widget.season.seasonNumber,
-                  )).future,
-                );
-                final episodeNumbers = detail.episodes
-                    .map((e) => e.episodeNumber)
-                    .toList();
-                final runtimes = {
-                  for (final e in detail.episodes)
-                    e.episodeNumber: e.runtime,
-                };
-                await notifier.markSeasonWatched(
-                  widget.showId,
-                  widget.season.seasonNumber,
-                  episodeNumbers,
-                  runtimes: runtimes,
-                );
-              }
-            },
-            child: Icon(
-              allWatched ? Icons.check_circle : Icons.radio_button_unchecked,
-              color: allWatched ? Colors.green : Colors.grey,
-              size: 28,
-            ),
-          ),
-          title: Text(widget.season.name),
-          subtitle: Text('$watchedInSeason/${widget.season.episodeCount} episodes'),
-          trailing: Icon(
-            _isExpanded ? Icons.expand_less : Icons.expand_more,
-          ),
-          onTap: () {
-            setState(() {
-              _isExpanded = !_isExpanded;
-            });
-          },
-        ),
-        if (_isExpanded)
-          _SeasonEpisodes(
-            showId: widget.showId,
-            seasonNumber: widget.season.seasonNumber,
-            allSeasons: widget.allSeasons,
-            watchedEpisodes: widget.watchedEpisodes,
-          ),
-      ],
-    );
-  }
-}
-
-/// List of episodes for an expanded season.
-class _SeasonEpisodes extends ConsumerWidget {
-  const _SeasonEpisodes({
-    required this.showId,
-    required this.seasonNumber,
-    required this.allSeasons,
-    required this.watchedEpisodes,
-  });
-
-  final int showId;
-  final int seasonNumber;
-  final List<Season> allSeasons;
-  final Set<(int, int)> watchedEpisodes;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final seasonDetailAsync = ref.watch(
-      seasonDetailProvider((showId: showId, seasonNumber: seasonNumber)),
-    );
-
-    return seasonDetailAsync.when(
-      data: (season) {
-        return Column(
-          children: season.episodes.map((episode) {
-            final isWatched = watchedEpisodes.contains(
-              (seasonNumber, episode.episodeNumber),
-            );
-
-            return ListTile(
-              contentPadding: const EdgeInsets.only(left: 72, right: 16),
-              leading: GestureDetector(
-                onTap: () async {
-                  final notifier = ref.read(episodeWatchNotifierProvider);
-
-                  if (isWatched) {
-                    // Just unmark this episode
-                    await notifier.toggleEpisode(
-                      showId,
-                      seasonNumber,
-                      episode.episodeNumber,
-                      false,
-                    );
-                  } else {
-                    // Check for unwatched episodes in previous seasons AND in this season
-                    final unwatchedPreviousSeasons = <Season>[];
-                    for (final s in allSeasons) {
-                      if (s.seasonNumber > 0 && s.seasonNumber < seasonNumber) {
-                        // Check if this season has any unwatched episodes
-                        final watchedInSeason = watchedEpisodes
-                            .where((e) => e.$1 == s.seasonNumber)
-                            .length;
-                        if (watchedInSeason < s.episodeCount) {
-                          unwatchedPreviousSeasons.add(s);
-                        }
-                      }
-                    }
-
-                    // Check for unwatched previous episodes in this season
-                    final unwatchedInThisSeason = <int>[];
-                    for (int i = 1; i < episode.episodeNumber; i++) {
-                      if (!watchedEpisodes.contains((seasonNumber, i))) {
-                        unwatchedInThisSeason.add(i);
-                      }
-                    }
-
-                    final hasUnwatchedPrevious = unwatchedPreviousSeasons.isNotEmpty ||
-                        unwatchedInThisSeason.isNotEmpty;
-
-                    if (hasUnwatchedPrevious && context.mounted) {
-                      // Count total unwatched episodes
-                      int totalUnwatched = unwatchedInThisSeason.length;
-                      for (final s in unwatchedPreviousSeasons) {
-                        final watchedInSeason = watchedEpisodes
-                            .where((e) => e.$1 == s.seasonNumber)
-                            .length;
-                        totalUnwatched += s.episodeCount - watchedInSeason;
-                      }
-
-                      // Build message
-                      String message;
-                      if (unwatchedPreviousSeasons.isNotEmpty && unwatchedInThisSeason.isNotEmpty) {
-                        message = 'You have $totalUnwatched unwatched episodes '
-                            'across ${unwatchedPreviousSeasons.length} previous '
-                            'season${unwatchedPreviousSeasons.length > 1 ? 's' : ''} '
-                            'and earlier in this season. Mark them as watched too?';
-                      } else if (unwatchedPreviousSeasons.isNotEmpty) {
-                        message = 'You have $totalUnwatched unwatched episodes '
-                            'in ${unwatchedPreviousSeasons.length} previous '
-                            'season${unwatchedPreviousSeasons.length > 1 ? 's' : ''}. '
-                            'Mark them as watched too?';
-                      } else {
-                        message = 'You have ${unwatchedInThisSeason.length} unwatched '
-                            'episode${unwatchedInThisSeason.length > 1 ? 's' : ''} '
-                            'earlier in this season. Mark them as watched too?';
-                      }
-
-                      final markPrevious = await showDialog<bool>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('Mark previous episodes?'),
-                          content: Text(message),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context, false),
-                              child: const Text('No, just this one'),
-                            ),
-                            FilledButton(
-                              onPressed: () => Navigator.pop(context, true),
-                              child: const Text('Yes, mark all'),
-                            ),
-                          ],
-                        ),
-                      );
-
-                      if (markPrevious == true) {
-                        // Mark all previous seasons
-                        for (final s in unwatchedPreviousSeasons) {
-                          final detail = await ref.read(
-                            seasonDetailProvider((
-                              showId: showId,
-                              seasonNumber: s.seasonNumber,
-                            )).future,
-                          );
-                          final episodeNumbers = detail.episodes
-                              .map((e) => e.episodeNumber)
-                              .toList();
-                          final runtimes = {
-                            for (final e in detail.episodes)
-                              e.episodeNumber: e.runtime,
-                          };
-                          await notifier.markSeasonWatched(
-                            showId,
-                            s.seasonNumber,
-                            episodeNumbers,
-                            runtimes: runtimes,
-                          );
-                        }
-
-                        // Mark all previous episodes in this season + this one
-                        final allEpisodesThisSeason = [
-                          ...unwatchedInThisSeason,
-                          episode.episodeNumber,
-                        ];
-                        final runtimes = {
-                          for (final e in season.episodes)
-                            e.episodeNumber: e.runtime,
-                        };
-                        await notifier.markSeasonWatched(
-                          showId,
-                          seasonNumber,
-                          allEpisodesThisSeason,
-                          runtimes: runtimes,
-                        );
-                      } else {
-                        // Just mark this episode
-                        await notifier.toggleEpisode(
-                          showId,
-                          seasonNumber,
-                          episode.episodeNumber,
-                          true,
-                          runtime: episode.runtime,
-                        );
-                      }
-                    } else {
-                      // No previous unwatched episodes, just mark this one
-                      await notifier.toggleEpisode(
-                        showId,
-                        seasonNumber,
-                        episode.episodeNumber,
-                        true,
-                        runtime: episode.runtime,
-                      );
-                    }
-                  }
-                },
-                child: Icon(
-                  isWatched ? Icons.check_circle : Icons.radio_button_unchecked,
-                  color: isWatched ? Colors.green : Colors.grey,
-                  size: 24,
-                ),
-              ),
-              title: Text('E${episode.episodeNumber}: ${episode.name}'),
-              subtitle: episode.runtime != null
-                  ? Text('${episode.runtime} min')
-                  : null,
-            );
-          }).toList(),
-        );
-      },
-      loading: () => const Padding(
-        padding: EdgeInsets.all(16),
-        child: Center(child: CircularProgressIndicator()),
-      ),
-      error: (error, _) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text('Error: $error'),
       ),
     );
   }
@@ -821,20 +429,32 @@ class _TvShowProgressBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final showDetailAsync = ref.watch(tvShowDetailProvider(showId));
-    final watchedCountAsync = ref.watch(watchedCountProvider(showId));
+    final airingAsync = ref.watch(showAiringProvider(showId));
+    final watchedEpisodesAsync = ref.watch(watchedEpisodesProvider(showId));
 
     return showDetailAsync.when(
+      skipLoadingOnReload: true,
+      skipError: true,
       data: (showDetail) {
-        final watchedCount = watchedCountAsync.valueOrNull ?? 0;
-        final totalCount = showDetail.numberOfEpisodes;
-        final isEnded = showDetail.isEnded;
+        if (!airingAsync.hasValue && !airingAsync.hasError) {
+          return const SizedBox.shrink();
+        }
+        final airing = airingAsync.valueOrNull;
+        final watchedCount = watchedAiredCount(
+            watchedEpisodesAsync.valueOrNull ?? {}, airing);
+        final category = categorizeShow(
+          watchedAired: watchedCount,
+          airedEpisodes: airing?.airedEpisodes,
+          totalEpisodes: showDetail.numberOfEpisodes,
+          isEnded: showDetail.isEnded,
+        );
 
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: TvProgressBar(
             watchedCount: watchedCount,
-            totalCount: totalCount,
-            isEnded: isEnded,
+            totalCount: airing?.airedEpisodes ?? showDetail.numberOfEpisodes,
+            isEnded: category == TvShowCategory.completed,
             height: 6.0,
           ),
         );
