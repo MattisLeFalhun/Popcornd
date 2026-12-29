@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/widgets/media_grid_section.dart';
 import '../../../shared/widgets/media_poster_card.dart';
 import '../../library/data/models/library_item.dart';
 import '../../library/presentation/library_providers.dart';
@@ -18,6 +19,8 @@ class MoviesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('My Movies')),
       body: moviesAsync.when(
+        // A reload must not reset the scroll position.
+        skipLoadingOnReload: true,
         data: (movies) {
           final toWatch = movies.where((m) => !m.isWatched).toList();
           final watched = movies.where((m) => m.isWatched).toList();
@@ -26,9 +29,9 @@ class MoviesScreen extends ConsumerWidget {
             return const _EmptyState();
           }
 
-          return ListView(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            children: [
+          return CustomScrollView(
+            slivers: [
+              const SliverPadding(padding: EdgeInsets.only(top: 16)),
               if (toWatch.isNotEmpty)
                 _MovieSection(
                   title: 'To Watch',
@@ -73,64 +76,17 @@ class _MovieSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Row(
-            children: [
-              Container(
-                width: 4,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '${movies.length}',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: Colors.grey,
-                    ),
-              ),
-            ],
-          ),
-        ),
-        SizedBox(
-          height: 200,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            itemCount: movies.length,
-            itemBuilder: (context, index) {
-              final movie = movies[index];
-              final mediaResult = movie.toMediaResult();
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: SizedBox(
-                  width: 120,
-                  child: MediaPosterCard(
-                    result: mediaResult,
-                    onTap: () {
-                      context.push('/detail', extra: mediaResult);
-                    },
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 8),
-      ],
+    return MediaGridSection(
+      title: title,
+      color: color,
+      itemCount: movies.length,
+      itemBuilder: (context, index) {
+        final mediaResult = movies[index].toMediaResult();
+        return MediaPosterCard(
+          result: mediaResult,
+          onTap: () => context.push('/detail', extra: mediaResult),
+        );
+      },
     );
   }
 }

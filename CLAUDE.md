@@ -128,10 +128,11 @@ lib/
   shared/
     widgets/
       media_poster_card.dart  — reusable poster tile (used by search, later by lists)
-      tv_progress_bar.dart    — watch progress bar of a TV show (TV tab, detail screen)
+      media_grid_section.dart — titled section of posters, as a lazy grid sliver (Movies and TV Shows tabs)
+    tv_progress_bar.dart    — watch progress bar of a TV show (TV tab, detail screen)
 test/
   widget_test.dart            — smoke test that the app boots
-  core/, details/, tv_shows/  — unit and widget tests (tv_shows/fakes.dart: fake repositories)
+  core/, details/, library/, tv_shows/  — unit and widget tests (tv_shows/fakes.dart: fake repositories)
 docs/
   solutions/                  — documented solutions to past problems (bugs, best practices), organized by category with YAML frontmatter (module, tags, problem_type)
 ```
@@ -162,6 +163,10 @@ Built:
 - **Movies tab**: organized into "To Watch" (blue) and "Watched" (green) sections.
 - **TV Shows tab**: organized into "Watching" (orange), "Up to Date" (green),
   and "Completed" (purple) sections with color-coded progress bars.
+- **Library layout** (both tabs): every title is on one page that scrolls down,
+  with a poster grid per section (`MediaGridSection`; 3 columns on phones, more
+  on wider screens). No sideways rows. Posters are built lazily, and reloads
+  keep the scroll position (`skipLoadingOnReload`).
 - **Aired-only status**: counters, progress bars and categories use aired
   episodes only. A show is "Up to Date" when all aired episodes are watched,
   and "Completed" only if it has also ended with nothing left to air. Watched
