@@ -9,6 +9,11 @@ class LibraryRepository {
 
   final AppDatabase _db;
 
+  /// Last modified by the user first. Items not modified since they were added
+  /// count from that date.
+  static const _lastModifiedFirst =
+      'COALESCE(modified_at, added_at) DESC, id DESC';
+
   /// Add a media item to the library. Returns true if added, false if already exists.
   /// For TV shows, pass [status] and [totalEpisodes] from the TMDb API.
   /// For movies, pass [runtime] from the TMDb API.
@@ -149,7 +154,7 @@ class LibraryRepository {
     return result.isNotEmpty;
   }
 
-  /// Get all movies in the library, sorted by most recently added.
+  /// Get all movies in the library, sorted by most recently modified.
   Future<List<LibraryItem>> getMovies() async {
     final db = await _db.database;
 
@@ -157,13 +162,13 @@ class LibraryRepository {
       'library',
       where: 'media_type = ?',
       whereArgs: ['movie'],
-      orderBy: 'added_at DESC',
+      orderBy: _lastModifiedFirst,
     );
 
     return results.map(LibraryItem.fromMap).toList();
   }
 
-  /// Get all TV shows in the library, sorted by most recently added.
+  /// Get all TV shows in the library, sorted by most recently modified.
   Future<List<LibraryItem>> getTvShows() async {
     final db = await _db.database;
 
@@ -171,19 +176,20 @@ class LibraryRepository {
       'library',
       where: 'media_type = ?',
       whereArgs: ['tv'],
-      orderBy: 'added_at DESC',
+      orderBy: _lastModifiedFirst,
     );
 
     return results.map(LibraryItem.fromMap).toList();
   }
 
-  /// Get all items in the library (movies + TV shows).
+  /// Get all items in the library (movies + TV shows), sorted by most
+  /// recently modified.
   Future<List<LibraryItem>> getAll() async {
     final db = await _db.database;
 
     final results = await db.query(
       'library',
-      orderBy: 'added_at DESC',
+      orderBy: _lastModifiedFirst,
     );
 
     return results.map(LibraryItem.fromMap).toList();
@@ -192,7 +198,7 @@ class LibraryRepository {
   /// Export the entire library as a list of maps (for JSON export).
   Future<List<Map<String, dynamic>>> exportLibrary() async {
     final db = await _db.database;
-    return await db.query('library', orderBy: 'added_at DESC');
+    return await db.query('library', orderBy: _lastModifiedFirst);
   }
 
   /// Get the path to the database file (for direct backup).

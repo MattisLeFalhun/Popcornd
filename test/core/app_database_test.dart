@@ -134,7 +134,7 @@ void main() {
     return columns.map((c) => c['name'] as String).toList();
   }
 
-  test('v5 to v6 keeps every row', () async {
+  test('v5 to v7 keeps every row', () async {
     final show = {
       ..._show,
       'status': 'Returning Series',
@@ -152,9 +152,13 @@ void main() {
 
     final db = await open();
 
-    expect(await db.getVersion(), 6);
+    expect(await db.getVersion(), 7);
     expect(await db.query('library'), [
-      {...show, for (final column in _airingColumns) column: null},
+      {
+        ...show,
+        for (final column in _airingColumns) column: null,
+        'modified_at': '2026-02-02T20:00:00.000',
+      },
     ]);
     expect(await db.query('watched_episodes', orderBy: 'id'), episodes);
   });
@@ -173,16 +177,17 @@ void main() {
     expect((await db.query('library')).single['aired_episodes'], 8);
   });
 
-  test('v1 to v6 upgrades', () async {
+  test('v1 to v7 upgrades', () async {
     await createOld(1, _createV1, (db) async {
       await db.insert('library', _show);
     });
 
     final db = await open();
 
-    expect(await db.getVersion(), 6);
+    expect(await db.getVersion(), 7);
     final row = (await db.query('library')).single;
-    // Exact columns: those of v1, then every one added since, empty.
+    // Exact columns: those of v1, then every one added since, empty
+    // except for the modification date.
     expect(row, {
       ..._show,
       for (final column in [
@@ -193,11 +198,12 @@ void main() {
         ..._airingColumns,
       ])
         column: null,
+      'modified_at': _show['added_at'],
     });
     expect(await db.query('watched_episodes'), isEmpty);
   });
 
-  test('v2 to v6 keeps watched episodes, with an unknown runtime', () async {
+  test('v2 to v7 keeps watched episodes, with an unknown runtime', () async {
     final episodes = [
       for (final number in [1, 2]) _episode(number, number)..remove('runtime'),
     ];
@@ -210,17 +216,62 @@ void main() {
 
     final db = await open();
 
-    expect(await db.getVersion(), 6);
+    expect(await db.getVersion(), 7);
     expect((await db.query('library')).single['title'], 'Some Show');
     expect(await db.query('watched_episodes', orderBy: 'id'), [
       for (final episode in episodes) {...episode, 'runtime': null},
     ]);
   });
 
+  test('v7 fills modified_at from the latest known date', () async {
+    final unwatched = {
+      ..._show,
+      'id': 2,
+      'media_type': 'movie',
+      'added_at': '2026-01-05T00:00:00.000',
+    };
+    await createOld(5, _createV5, (db) async {
+      await db.insert('library', _show);
+      await db.insert('watched_episodes', _episode(1, 1));
+      await db.insert('watched_episodes', _episode(2, 2));
+      // Shares the show's TMDb id, but not its episodes.
+      await db.insert('library', unwatched);
+      await db.insert('library', {
+        ...unwatched,
+        'id': 3,
+        'tmdb_id': 43,
+        'watched_at': '2026-03-01T00:00:00.000',
+      });
+    });
+
+    final db = await open();
+
+    final rows = await db.query('library', orderBy: 'id');
+    expect(rows.map((r) => r['modified_at']), [
+      '2026-02-02T20:00:00.000',
+      '2026-01-05T00:00:00.000',
+      '2026-03-01T00:00:00.000',
+    ]);
+  });
+
+  test('v7 keeps an existing modified_at', () async {
+    const modifiedAt = '2026-05-01T00:00:00.000';
+    await createOld(5, _createV5, (db) async {
+      await db.execute('ALTER TABLE library ADD COLUMN modified_at TEXT');
+      await db.insert('library', {..._show, 'modified_at': modifiedAt});
+    });
+
+    final db = await open();
+
+    expect(await db.getVersion(), 7);
+    expect((await db.query('library')).single['modified_at'], modifiedAt);
+  });
+
   test('fresh install has the new columns', () async {
     final db = await open();
 
-    expect(await libraryColumns(db), containsAll(_airingColumns));
+    expect(await libraryColumns(db),
+        containsAll([..._airingColumns, 'modified_at']));
   });
 
   test('getDatabasePath returns the given path', () async {

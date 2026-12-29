@@ -26,7 +26,7 @@ class AppDatabase {
   Future<Database> _initDatabase() async {
     return await openDatabase(
       await getDatabasePath(),
-      version: 6,
+      version: 7,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -52,6 +52,7 @@ class AppDatabase {
         aired_episodes INTEGER,
         last_aired_season INTEGER,
         last_aired_episode INTEGER,
+        modified_at TEXT,
         UNIQUE(tmdb_id, media_type)
       )
     ''');
@@ -95,6 +96,22 @@ class AppDatabase {
       await _addColumnIfNotExists(db, 'library', 'last_aired_season', 'INTEGER');
       await _addColumnIfNotExists(
           db, 'library', 'last_aired_episode', 'INTEGER');
+    }
+    if (oldVersion < 7) {
+      // When the user last changed each item; null if not since it was added.
+      // Start from the latest date known for it.
+      await _addColumnIfNotExists(db, 'library', 'modified_at', 'TEXT');
+      await db.execute('''
+        UPDATE library SET modified_at = MAX(
+          added_at,
+          COALESCE(watched_at, ''),
+          COALESCE((
+            SELECT MAX(w.watched_at) FROM watched_episodes w
+            WHERE library.media_type = 'tv' AND w.show_tmdb_id = library.tmdb_id
+          ), '')
+        )
+        WHERE modified_at IS NULL
+      ''');
     }
   }
 
