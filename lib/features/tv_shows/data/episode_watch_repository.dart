@@ -134,6 +134,29 @@ class EpisodeWatchRepository {
     };
   }
 
+  /// Like [getAllWatchedCounts], but once a show's airing progress is known,
+  /// only counts episodes up to the last aired one, specials excluded.
+  /// Shows with nothing to count are absent from the map.
+  Future<Map<int, int>> getAllWatchedAiredCounts() async {
+    final db = await _db.database;
+    final results = await db.rawQuery('''
+      SELECT w.show_tmdb_id, COUNT(*) as count
+      FROM watched_episodes w
+      LEFT JOIN library l
+        ON l.tmdb_id = w.show_tmdb_id AND l.media_type = 'tv'
+      WHERE l.last_aired_season IS NULL
+        OR (w.season_number > 0
+          AND (w.season_number < l.last_aired_season
+            OR (w.season_number = l.last_aired_season
+              AND w.episode_number <= l.last_aired_episode)))
+      GROUP BY w.show_tmdb_id
+    ''');
+    return {
+      for (final row in results)
+        row['show_tmdb_id'] as int: row['count'] as int,
+    };
+  }
+
   /// Get total runtime of all watched episodes in minutes.
   Future<int> getTotalWatchedRuntime() async {
     final db = await _db.database;

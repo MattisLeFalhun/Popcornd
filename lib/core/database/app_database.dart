@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
@@ -7,10 +8,15 @@ import 'package:sqflite/sqflite.dart';
 /// The database file is stored in the app's documents directory, making it
 /// accessible for backup/export. The user owns their data.
 class AppDatabase {
-  AppDatabase._();
+  AppDatabase._() : _path = null;
   static final AppDatabase instance = AppDatabase._();
 
-  static Database? _database;
+  /// A database stored at [path] instead of the documents directory.
+  @visibleForTesting
+  AppDatabase.forPath(String path) : _path = path;
+
+  final String? _path;
+  Database? _database;
 
   Future<Database> get database async {
     _database ??= await _initDatabase();
@@ -18,12 +24,9 @@ class AppDatabase {
   }
 
   Future<Database> _initDatabase() async {
-    final documentsDir = await getApplicationDocumentsDirectory();
-    final path = join(documentsDir.path, 'popcornd_library.db');
-
     return await openDatabase(
-      path,
-      version: 5,
+      await getDatabasePath(),
+      version: 6,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -46,6 +49,9 @@ class AppDatabase {
         total_episodes INTEGER,
         runtime INTEGER,
         watched_at TEXT,
+        aired_episodes INTEGER,
+        last_aired_season INTEGER,
+        last_aired_episode INTEGER,
         UNIQUE(tmdb_id, media_type)
       )
     ''');
@@ -82,6 +88,13 @@ class AppDatabase {
     if (oldVersion < 5) {
       // Add runtime column to watched_episodes for total watch time calculation
       await _addColumnIfNotExists(db, 'watched_episodes', 'runtime', 'INTEGER');
+    }
+    if (oldVersion < 6) {
+      // How far each show has aired; null until it is next refreshed
+      await _addColumnIfNotExists(db, 'library', 'aired_episodes', 'INTEGER');
+      await _addColumnIfNotExists(db, 'library', 'last_aired_season', 'INTEGER');
+      await _addColumnIfNotExists(
+          db, 'library', 'last_aired_episode', 'INTEGER');
     }
   }
 
@@ -120,6 +133,8 @@ class AppDatabase {
 
   /// Returns the path to the database file (useful for backup/export).
   Future<String> getDatabasePath() async {
+    final path = _path;
+    if (path != null) return path;
     final documentsDir = await getApplicationDocumentsDirectory();
     return join(documentsDir.path, 'popcornd_library.db');
   }

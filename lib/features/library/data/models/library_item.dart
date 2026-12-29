@@ -16,6 +16,7 @@ class LibraryItem {
     required this.addedAt,
     this.status,
     this.totalEpisodes,
+    this.airedEpisodes,
     this.runtime,
     this.watchedAt,
   });
@@ -41,6 +42,9 @@ class LibraryItem {
 
   /// Total number of episodes for TV shows.
   final int? totalEpisodes;
+
+  /// Number of episodes aired so far for TV shows (null = not known yet).
+  final int? airedEpisodes;
 
   /// Runtime in minutes (for movies).
   final int? runtime;
@@ -93,6 +97,7 @@ class LibraryItem {
       addedAt: DateTime.parse(map['added_at'] as String),
       status: map['status'] as String?,
       totalEpisodes: map['total_episodes'] as int?,
+      airedEpisodes: map['aired_episodes'] as int?,
       runtime: map['runtime'] as int?,
       watchedAt: watchedAtStr != null ? DateTime.parse(watchedAtStr) : null,
     );
@@ -112,6 +117,7 @@ class LibraryItem {
       'added_at': addedAt.toIso8601String(),
       'status': status,
       'total_episodes': totalEpisodes,
+      'aired_episodes': airedEpisodes,
       'runtime': runtime,
       'watched_at': watchedAt?.toIso8601String(),
     };

@@ -1,5 +1,6 @@
 import '../../../core/database/app_database.dart';
 import '../../search/data/models/media_result.dart';
+import '../../tv_shows/data/airing.dart';
 import 'models/library_item.dart';
 
 /// Repository for managing the user's local library of saved movies/shows.
@@ -35,11 +36,25 @@ class LibraryRepository {
   }
 
   /// Update the status and total episodes for a TV show.
-  Future<void> updateTvShowInfo(int tmdbId, String status, int totalEpisodes) async {
+  /// Without [airing], the stored airing progress is left as it is.
+  Future<void> updateTvShowInfo(
+    int tmdbId,
+    String status,
+    int totalEpisodes, {
+    AiringInfo? airing,
+  }) async {
     final db = await _db.database;
     await db.update(
       'library',
-      {'status': status, 'total_episodes': totalEpisodes},
+      {
+        'status': status,
+        'total_episodes': totalEpisodes,
+        if (airing != null) ...{
+          'aired_episodes': airing.airedEpisodes,
+          'last_aired_season': airing.lastSeason,
+          'last_aired_episode': airing.lastEpisode,
+        },
+      },
       where: 'tmdb_id = ? AND media_type = ?',
       whereArgs: [tmdbId, 'tv'],
     );
