@@ -12,7 +12,8 @@ import '../../features/tv_shows/presentation/tv_show_refresher.dart';
 /// Paired with `StatefulShellRoute.indexedStack` in `app_router.dart` — the
 /// [navigationShell] is what lets each tab keep its own navigation state.
 ///
-/// Also refreshes the TV show library each time its tab is opened.
+/// Also refreshes the TV show library each time its tab is opened, or the app
+/// is resumed on it.
 class ShellScaffold extends ConsumerStatefulWidget {
   const ShellScaffold({required this.navigationShell, super.key});
 
@@ -25,12 +26,20 @@ class ShellScaffold extends ConsumerStatefulWidget {
 class _ShellScaffoldState extends ConsumerState<ShellScaffold> {
   static const _tvShowsIndex = 1;
 
+  late final AppLifecycleListener _lifecycleListener;
   int? _previousIndex;
 
   @override
   void initState() {
     super.initState();
+    _lifecycleListener = AppLifecycleListener(onResume: _onResume);
     _onTabShown();
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
   }
 
   @override
@@ -42,10 +51,17 @@ class _ShellScaffoldState extends ConsumerState<ShellScaffold> {
   void _onTabShown() {
     final index = widget.navigationShell.currentIndex;
     if (index == _tvShowsIndex && _previousIndex != _tvShowsIndex) {
-      unawaited(ref.read(tvShowRefresherProvider).refreshLibrary());
+      _refreshLibrary();
     }
     _previousIndex = index;
   }
+
+  void _onResume() {
+    if (widget.navigationShell.currentIndex == _tvShowsIndex) _refreshLibrary();
+  }
+
+  void _refreshLibrary() =>
+      unawaited(ref.read(tvShowRefresherProvider).refreshLibrary());
 
   @override
   Widget build(BuildContext context) {

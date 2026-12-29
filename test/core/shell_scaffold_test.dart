@@ -74,6 +74,44 @@ void main() {
     expect(refresher.refreshes, 2);
   });
 
+  /// Sends the app to the background and back.
+  Future<void> leaveAndResume(WidgetTester tester) async {
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('refreshes when the app resumes on the TV tab', (tester) async {
+    await pumpShell(tester, '/tv-shows');
+    expect(refresher.refreshes, 1);
+
+    await leaveAndResume(tester);
+    expect(refresher.refreshes, 2);
+
+    // Once the shell is gone, nothing listens any more.
+    await tester.pumpWidget(const SizedBox());
+    await leaveAndResume(tester);
+    expect(refresher.refreshes, 2);
+  });
+
+  testWidgets('does not refresh when the app resumes on another tab',
+      (tester) async {
+    await pumpShell(tester, '/tv-shows');
+    await openTab(tester, 'Movies');
+
+    await leaveAndResume(tester);
+
+    expect(refresher.refreshes, 1);
+  });
+
   testWidgets('does not refresh on rebuilds of the same tab', (tester) async {
     final router = await pumpShell(tester, '/tv-shows');
     expect(refresher.refreshes, 1);

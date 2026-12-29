@@ -17,7 +17,12 @@ class TvShowRefresher {
 
   final Ref _ref;
   bool _isRefreshing = false;
+
+  /// When the library was last refreshed as a whole.
   DateTime? _lastRefresh;
+
+  /// Ids of the shows that failed in the last run.
+  Set<int> _failedIds = {};
 
   /// Refetches a show and saves it. Returns false on failure.
   ///
@@ -55,31 +60,36 @@ class TvShowRefresher {
     }
   }
 
-  /// Refreshes the library shows that may have changed, unless that was done
-  /// recently.
+  /// Refreshes the library shows that may have changed. If that was done
+  /// recently, only retries those that failed.
   Future<void> refreshLibrary() async {
     if (_isRefreshing) return;
     final clock = _ref.read(clockProvider);
     final last = _lastRefresh;
-    if (last != null && clock().difference(last) < _interval) return;
+    final isRecent = last != null && clock().difference(last) < _interval;
+    if (isRecent && _failedIds.isEmpty) return;
 
     _isRefreshing = true;
     try {
       final shows = await _ref.read(libraryRepositoryProvider).getTvShows();
-      final stale = shows.where(_mayHaveChanged).toList();
+      final ids = shows
+          .where((s) =>
+              isRecent ? _failedIds.contains(s.tmdbId) : _mayHaveChanged(s))
+          .map((s) => s.tmdbId)
+          .toList();
 
-      var succeeded = false;
-      for (var i = 0; i < stale.length; i += _batchSize) {
-        final results = await Future.wait(stale
-            .skip(i)
-            .take(_batchSize)
-            .map((s) => refreshShow(s.tmdbId, notify: false)));
-        succeeded = succeeded || results.contains(true);
+      final failed = <int>{};
+      for (var i = 0; i < ids.length; i += _batchSize) {
+        await Future.wait(ids.skip(i).take(_batchSize).map((id) async {
+          if (!await refreshShow(id, notify: false)) failed.add(id);
+        }));
       }
+      _failedIds = failed;
 
       // A run that got nothing can be retried right away.
-      if (succeeded) {
-        _lastRefresh = clock();
+      if (failed.length < ids.length) {
+        // A retry must not put off the next refresh of the other shows.
+        if (!isRecent) _lastRefresh = clock();
         _notify();
       }
     } catch (_) {

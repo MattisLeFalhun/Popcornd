@@ -96,6 +96,46 @@ void main() {
     expect(notifications, 1);
   });
 
+  test('shows that failed are retried alone within 6 hours, until they succeed',
+      () async {
+    setUpShows([for (var id = 1; id <= 3; id++) libraryShow(id)]);
+    tmdb.failing.addAll([1, 2]);
+    await refresher().refreshLibrary();
+    tmdb.requested.clear();
+
+    now = now.add(const Duration(hours: 1));
+    tmdb.failing.remove(1);
+    await refresher().refreshLibrary();
+    expect(tmdb.requested, [1, 2]);
+    expect(storedAired(1), 4);
+    expect(notifications, 2);
+
+    tmdb.requested.clear();
+    tmdb.failing.clear();
+    await refresher().refreshLibrary();
+    expect(tmdb.requested, [2]);
+    expect(storedAired(2), 4);
+
+    tmdb.requested.clear();
+    await refresher().refreshLibrary();
+    expect(tmdb.requested, isEmpty);
+  });
+
+  test('retrying failed shows does not delay the next full refresh', () async {
+    setUpShows([libraryShow(1), libraryShow(2)]);
+    tmdb.failing.add(2);
+    await refresher().refreshLibrary();
+
+    now = now.add(const Duration(hours: 5));
+    tmdb.failing.clear();
+    await refresher().refreshLibrary();
+    tmdb.requested.clear();
+
+    now = now.add(const Duration(hours: 1));
+    await refresher().refreshLibrary();
+    expect(tmdb.requested, [1, 2]);
+  });
+
   test('notifies once for a whole library refresh', () async {
     setUpShows([for (var id = 1; id <= 6; id++) libraryShow(id)]);
 
