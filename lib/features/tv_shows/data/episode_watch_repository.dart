@@ -119,23 +119,9 @@ class EpisodeWatchRepository {
     );
   }
 
-  /// Get watched counts for all shows in the database.
-  /// Returns a map of showTmdbId -> watched count.
-  Future<Map<int, int>> getAllWatchedCounts() async {
-    final db = await _db.database;
-    final results = await db.rawQuery('''
-      SELECT show_tmdb_id, COUNT(*) as count
-      FROM watched_episodes
-      GROUP BY show_tmdb_id
-    ''');
-    return {
-      for (final row in results)
-        row['show_tmdb_id'] as int: row['count'] as int,
-    };
-  }
-
-  /// Like [getAllWatchedCounts], but once a show's airing progress is known,
-  /// only counts episodes up to the last aired one, specials excluded.
+  /// Get watched counts for all shows in the database, as a map of
+  /// showTmdbId -> count. Once a show's airing progress is known, only counts
+  /// episodes up to the last aired one, specials excluded.
   /// Shows with nothing to count are absent from the map.
   Future<Map<int, int>> getAllWatchedAiredCounts() async {
     final db = await _db.database;

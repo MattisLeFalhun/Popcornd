@@ -53,7 +53,8 @@ final showAiringProvider = FutureProvider.family<AiringInfo?, int>(
         inspected = await ref.watch(seasonDetailProvider(
             (showId: showId, seasonNumber: seasonNumber)).future);
       } catch (_) {
-        // The show details alone give a good enough answer.
+        // Approximate from the show details alone, for display only: the
+        // refresher does not save this.
       }
     }
     return computeAiring(show, now, inspected: inspected);

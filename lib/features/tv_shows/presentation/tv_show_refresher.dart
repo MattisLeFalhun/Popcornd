@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../library/data/models/library_item.dart';
 import '../../library/presentation/library_providers.dart'
     show libraryRepositoryProvider, tvShowsRefreshProvider;
+import '../data/airing.dart';
 import 'tv_show_providers.dart';
 
 /// Keeps the airing progress stored in the library up to date with TMDb.
@@ -25,9 +26,19 @@ class TvShowRefresher {
     try {
       _discard(tvShowDetailProvider(showId));
       final show = await _ref.read(tvShowDetailProvider(showId).future);
-      for (final season in show.seasons) {
-        _discard(seasonDetailProvider(
-            (showId: showId, seasonNumber: season.seasonNumber)));
+      final inspected = seasonToInspect(show, _ref.read(clockProvider)());
+      // The inspected season is not always one the show lists.
+      for (final number in {
+        ...show.seasons.map((s) => s.seasonNumber),
+        if (inspected != null) inspected,
+      }) {
+        _discard(seasonDetailProvider((showId: showId, seasonNumber: number)));
+      }
+      // showAiringProvider approximates without this season, which is not good
+      // enough to save: let a failure to fetch it abort the refresh.
+      if (inspected != null) {
+        await _ref.read(seasonDetailProvider(
+            (showId: showId, seasonNumber: inspected)).future);
       }
       final airing = await _ref.read(showAiringProvider(showId).future);
 

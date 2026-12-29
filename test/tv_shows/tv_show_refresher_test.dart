@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:popcornd/features/library/data/models/library_item.dart';
 import 'package:popcornd/features/library/presentation/library_providers.dart';
+import 'package:popcornd/features/tv_shows/data/models/tv_show_detail.dart';
 import 'package:popcornd/features/tv_shows/presentation/tv_show_providers.dart';
 import 'package:popcornd/features/tv_shows/presentation/tv_show_refresher.dart';
 
@@ -198,6 +199,59 @@ void main() {
     expect((await container.read(showAiringProvider(1).future))!.airedEpisodes,
         2);
     expect(tmdb.requested, [1, 1]);
+  });
+
+  test('a failed season fetch saves nothing, and can be retried', () async {
+    setUpShows([libraryShow(1, total: 8, aired: 2)]);
+    // Absolute numbering, so the season has to be inspected.
+    tmdb.details[1] = showDetail(1, aired: 100, status: 'Ended');
+    tmdb.seasons[1] = season(10, episodes: [
+      episode(98, '2026-01-01'),
+      episode(99, '2026-02-01'),
+      episode(100, '2026-03-01'),
+    ]);
+    tmdb.failSeasons = true;
+
+    expect(await refresher().refreshShow(1), isFalse);
+
+    expect(library.items[1]!.status, 'Returning Series');
+    expect(library.items[1]!.totalEpisodes, 8);
+    expect(storedAired(1), 2);
+    expect(notifications, 0);
+
+    tmdb.failSeasons = false;
+    expect(await refresher().refreshShow(1), isTrue);
+
+    expect(library.items[1]!.status, 'Ended');
+    expect(library.items[1]!.totalEpisodes, 10);
+    expect(storedAired(1), 3);
+  });
+
+  test('retries an inspected season that the show does not list', () async {
+    setUpShows([libraryShow(1)]);
+    tmdb.details[1] = TvShowDetail(
+      id: 1,
+      name: 'Show 1',
+      overview: '',
+      posterPath: null,
+      seasons: [season(10)],
+      numberOfSeasons: 1,
+      numberOfEpisodes: 10,
+      status: 'Returning Series',
+      nextEpisodeToAir: const EpisodeToAir(
+        seasonNumber: 2,
+        episodeNumber: 1,
+        airDate: '2026-01-01',
+      ),
+    );
+    tmdb.seasons[1] = season(10);
+    tmdb.failSeasons = true;
+    expect(await refresher().refreshShow(1), isFalse);
+
+    tmdb.failSeasons = false;
+    await refresher().refreshShow(1);
+
+    expect(tmdb.seasonRequests, 2);
   });
 
   test('computes airing without the season if it cannot be fetched', () async {
