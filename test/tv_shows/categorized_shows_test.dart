@@ -5,6 +5,7 @@ import 'package:popcornd/features/library/presentation/library_providers.dart';
 import 'package:popcornd/features/tv_shows/presentation/tv_show_providers.dart';
 import 'package:popcornd/features/tv_shows/presentation/tv_show_refresher.dart';
 import 'package:popcornd/features/tv_shows/presentation/tv_shows_screen.dart';
+import 'package:popcornd/shared/widgets/media_poster_card.dart';
 import 'package:popcornd/shared/widgets/tv_progress_bar.dart';
 
 import 'fakes.dart';
@@ -111,5 +112,33 @@ void main() {
     await tester.pump();
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('watching an episode reorders the shows without a spinner',
+      (tester) async {
+    library = FakeLibraryRepository([libraryShow(1), libraryShow(2)]);
+    await tester.pumpWidget(ProviderScope(
+      overrides: overrides(),
+      child: const MaterialApp(home: TvShowsScreen()),
+    ));
+    await tester.pumpAndSettle();
+    List<int> shown() => tester
+        .widgetList<MediaPosterCard>(find.byType(MediaPosterCard))
+        .map((card) => card.result.id)
+        .toList();
+    expect(shown(), [1, 2]);
+
+    // The order the database returns once show 2 has been modified.
+    library.items[1] = library.items.remove(1)!;
+    final container = ProviderScope.containerOf(
+        tester.element(find.byType(TvShowsScreen)));
+    await container
+        .read(episodeWatchNotifierProvider)
+        .toggleEpisode(2, 1, 1, true);
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    await tester.pumpAndSettle();
+    expect(shown(), [2, 1]);
   });
 }

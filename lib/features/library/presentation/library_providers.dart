@@ -6,6 +6,8 @@ import '../../../core/database/app_database.dart';
 import '../../../core/network/tmdb_client.dart';
 import '../../movies/data/movie_repository.dart';
 import '../../search/data/models/media_result.dart';
+import '../../tv_shows/presentation/tv_show_providers.dart'
+    show episodeWatchRefreshProvider;
 import '../../tv_shows/presentation/tv_show_refresher.dart';
 import '../data/library_repository.dart';
 import '../data/models/library_item.dart';
@@ -34,9 +36,11 @@ final moviesLibraryProvider = FutureProvider<List<LibraryItem>>((ref) async {
 });
 
 /// Provider for the list of saved TV shows.
-/// Automatically refreshes when [tvShowsRefreshProvider] changes.
+/// Automatically refreshes when [tvShowsRefreshProvider] changes, or when
+/// episodes are marked or unmarked, since that changes the order.
 final tvShowsLibraryProvider = FutureProvider<List<LibraryItem>>((ref) async {
   ref.watch(tvShowsRefreshProvider);
+  ref.watch(episodeWatchRefreshProvider);
   final repository = ref.watch(libraryRepositoryProvider);
   return repository.getTvShows();
 });

@@ -131,7 +131,7 @@ lib/
       tv_progress_bar.dart    — watch progress bar of a TV show (TV tab, detail screen)
 test/
   widget_test.dart            — smoke test that the app boots
-  core/, details/, tv_shows/  — unit and widget tests (tv_shows/fakes.dart: fake repositories)
+  core/, details/, library/, tv_shows/ — unit and widget tests (tv_shows/fakes.dart: fake repositories)
 docs/
   solutions/                  — documented solutions to past problems (bugs, best practices), organized by category with YAML frontmatter (module, tags, problem_type)
 ```
@@ -153,12 +153,21 @@ Built:
 - **Media detail screen**: poster, title, year, rating, overview. For movies:
   "Add to my list" → "Mark as watched" flow. For TV shows: expandable seasons
   with checkable episodes.
-- **Local library persistence**: SQLite database (v6) stores movies/shows with
+- **Local library persistence**: SQLite database (v7) stores movies/shows with
   watch status. Database migrations are idempotent for retrocompatibility.
   v6 adds three nullable columns to `library`, filled for TV shows:
   `aired_episodes`, `last_aired_season`, `last_aired_episode`. Null means
   unknown (not refreshed since the upgrade, or TMDb's data can't settle it),
   and all episodes then count.
+  v7 adds `modified_at` to `library`: when the user last changed the item. Null
+  means not since it was added. The upgrade fills it from the latest add or
+  watch date known.
+- **Recently modified first**: within each section of the Movies and TV Shows
+  tabs, the item the user changed last comes first (`modified_at`, or `added_at`
+  when null). Adding an item and marking or unmarking a movie, episode or season
+  count; TMDb refreshes and actions that change nothing don't. The repositories
+  write the date in the same transaction as the change: any new user action on
+  an item must do so too.
 - **Movies tab**: organized into "To Watch" (blue) and "Watched" (green) sections.
 - **TV Shows tab**: organized into "Watching" (orange), "Up to Date" (green),
   and "Completed" (purple) sections with color-coded progress bars.
