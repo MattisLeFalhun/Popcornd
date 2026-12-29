@@ -46,7 +46,9 @@ conversation and approved by Mattis.
 | All aired episodes of a season watched | Season shows the green check |
 | Season with nothing aired | Greyed out, cannot be marked, "Coming <date>" if known |
 | Ended show with episodes still to air | "Up to Date", then "Completed" once all are aired and watched |
-| Show never started (no aired episode watched), including one with nothing aired yet | Always "Watching", never "Up to Date" or "Completed" |
+| Ended show with as many watched episodes (specials excluded) as its total, whatever their dates | "Completed"; the counter and bar use the watched count over the total |
+| Seasons of an ended show with no next episode | Airing is treated as unknown: full episode counts, undated episodes covered by "mark season" and "mark previous". Future-dated episodes stay locked and are never marked |
+| Show never started (no aired episode watched), including one with nothing aired yet | Always "Watching", never "Up to Date" or "Completed" (except an ended show with every episode watched, above) |
 
 Season subtitle: `5/5 aired · 8 episodes`; unchanged (`8/8 episodes`) when the
 whole season has aired. Dates use the UI's English style: `Mar 14, 2027`.
@@ -71,9 +73,10 @@ Show-level progress (bars and the `x/y` counter) uses aired episodes.
 
 ## Refresh
 
-- On opening the TV Shows tab: refresh shows that aren't ended, plus any show
+- On opening the TV Shows tab, or resuming the app on it: refresh shows that aren't ended, plus any show
   with a null `aired_episodes` or with episodes still to air. At most once every 6 hours per app session,
-  a few requests at a time.
+  a few requests at a time. Shows that failed in the last run are retried, alone,
+  the next time within those 6 hours.
 - On opening a show's detail screen: refetch and save that show.
 - Runs in the background. On failure, stored values stay as they are.
 

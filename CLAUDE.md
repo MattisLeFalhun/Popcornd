@@ -110,6 +110,7 @@ lib/
       presentation/
         library_providers.dart      — Riverpod providers for library state
     movies/
+      data/movie_repository.dart        — fetches movie details from TMDb
       presentation/movies_screen.dart   — grid of user's saved movies
     tv_shows/
       data/
@@ -127,6 +128,7 @@ lib/
   shared/
     widgets/
       media_poster_card.dart  — reusable poster tile (used by search, later by lists)
+      tv_progress_bar.dart    — watch progress bar of a TV show (TV tab, detail screen)
 test/
   widget_test.dart            — smoke test that the app boots
   core/, details/, tv_shows/  — unit and widget tests (tv_shows/fakes.dart: fake repositories)
@@ -155,7 +157,8 @@ Built:
   watch status. Database migrations are idempotent for retrocompatibility.
   v6 adds three nullable columns to `library`, filled for TV shows:
   `aired_episodes`, `last_aired_season`, `last_aired_episode`. Null means
-  unknown (not refreshed since the upgrade), and all episodes then count.
+  unknown (not refreshed since the upgrade, or TMDb's data can't settle it),
+  and all episodes then count.
 - **Movies tab**: organized into "To Watch" (blue) and "Watched" (green) sections.
 - **TV Shows tab**: organized into "Watching" (orange), "Up to Date" (green),
   and "Completed" (purple) sections with color-coded progress bars.
@@ -163,6 +166,13 @@ Built:
   episodes only. A show is "Up to Date" when all aired episodes are watched,
   and "Completed" only if it has also ended with nothing left to air. Watched
   episodes that have not aired yet are kept, but not counted until they air.
+- **Ended shows with undated episodes** (gaps in TMDb's data; rules in
+  `airing.dart`, shared by the TV tab and the detail screen): an ended show with
+  as many watched episodes (specials excluded) as its total is "Completed", and
+  its counter and bar use those raw numbers (`showProgress`). On the detail
+  screen, seasons of an ended show with no next episode treat airing as unknown
+  (`seasonAiring`): full episode counts, and undated episodes are covered by
+  bulk marking. Future-dated episodes stay locked.
 - **Upcoming episodes**: an episode airing after today (device's local date)
   shows its date and a lock, and cannot be marked as watched; one already
   marked can still be unmarked. A season with nothing aired is greyed out and
@@ -173,12 +183,16 @@ Built:
   ones. Episode runtime stored for watch time calculation. Bulk marking goes
   through `episodesToMark`: it never rewrites watched rows, and skips future
   episodes and undated ones past the last aired episode (the latter can only
-  be marked individually).
+  be marked individually). If a season's episodes can't be loaded, the ones
+  cached earlier are used; without any, nothing is marked for that season and a
+  SnackBar says so.
 - **Refresh policy**: show info and airing progress are fetched again (a) when
   a show is added, (b) once each time the detail screen of a library show is
-  opened, and (c) when the TV Shows tab is shown, at most every 6 hours, for
-  shows that may have changed (not ended, airing unknown, or episodes left to
-  air). A failed refresh leaves the stored values and cached data as they are.
+  opened, and (c) when the TV Shows tab is shown, or the app is resumed on it,
+  at most every 6 hours, for shows that may have changed (not ended, airing
+  unknown, or episodes left to air). Within those 6 hours, only the shows that
+  failed in the last run are retried. A failed refresh leaves the stored values
+  and cached data as they are.
 - **Profile tab**: shows total watch time stats for TV shows and movies,
   formatted as months/days/hours, with episode/movie counts.
 - Unit and widget tests, without network access.
