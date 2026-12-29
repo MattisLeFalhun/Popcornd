@@ -53,7 +53,7 @@ class EpisodeToAir { final int seasonNumber, episodeNumber; final String? airDat
 // TvShowDetail gains `final EpisodeToAir? lastEpisodeToAir, nextEpisodeToAir` (optional)
 
 // airing.dart
-class AiringInfo { final int airedEpisodes, lastSeason, lastEpisode; }  // const, named params; 0/0/0 = nothing aired
+class AiringInfo { final int airedEpisodes, airedInLastSeason, lastSeason, lastEpisode; }  // const, named params; all 0 = nothing aired
 int? seasonToInspect(TvShowDetail show, DateTime now);
 AiringInfo? computeAiring(TvShowDetail show, DateTime now, {Season? inspected}); // null = unknown
 int airedInSeason(Season season, AiringInfo? info);             // null info => episodeCount
@@ -64,9 +64,9 @@ TvShowCategory categorizeShow({required int watchedAired, required int? airedEpi
 ```
 
 **Rules the signatures don't settle:**
-- `seasonToInspect`: `nextEpisodeToAir.seasonNumber` if that season is > 0 and its date is known and not future (TMDb lagging). Otherwise, if `lastEpisodeToAir` is a special, the highest season whose `airDate` is known and not future. Otherwise null.
-- `computeAiring`: with `inspected`, the position is its last episode with a known, non-future date. If it has none, fall through to `lastEpisodeToAir`. If that is missing or a special: return null (unknown) when the show is ended or any season has a non-future `airDate`; otherwise 0/0/0.
-- Aired count = episode counts of seasons before the position + `min(lastEpisode, that season's episodeCount)`. `lastEpisode` itself stays uncapped.
+- `seasonToInspect`: `nextEpisodeToAir.seasonNumber` if that season is > 0 and its date is known and not future (TMDb lagging). Otherwise, if `lastEpisodeToAir` is a special, the highest season whose `airDate` is known and not future. Otherwise, if `lastEpisodeToAir.episodeNumber` exceeds its season's `episodeCount` (absolute numbering), that season. Otherwise null.
+- `computeAiring`: with `inspected`, the position is its last episode with a known, non-future date. It never goes behind `lastEpisodeToAir` in the same season. If it has none, fall through to `lastEpisodeToAir`. If that is missing or a special: return null (unknown) when the show is ended or any season has a non-future `airDate`; otherwise 0/0/0.
+- `airedInLastSeason` = number of inspected episodes numbered at or below the position, or `min(lastEpisode, that season's episodeCount)` without an inspected season. `airedEpisodes` = episode counts of earlier seasons + `airedInLastSeason`; `airedInSeason` uses the same value. `lastEpisode` itself stays uncapped.
 - `episodesToMark` (bulk marking): not already watched, number `< before` when given, not future-dated, and, when undated, not beyond the last aired position. This keeps TMDb placeholders from being bulk-marked; they can still be marked individually.
 - `categorizeShow`: `watchedAired == 0` is watching. Use `airedEpisodes ?? totalEpisodes` as the target; a target of 0 or `watchedAired < target` is watching. Completed needs `isEnded && target >= totalEpisodes`; else up to date.
 
