@@ -37,6 +37,8 @@ class EpisodesSection extends ConsumerWidget {
         }
         final airing = airingAsync.valueOrNull;
         final watchedEpisodes = watchedEpisodesAsync.valueOrNull ?? {};
+        final progress =
+            showDetailProgress(showDetail, watchedEpisodes, airing);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -53,8 +55,7 @@ class EpisodesSection extends ConsumerWidget {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    '${watchedAiredCount(watchedEpisodes, airing)}/'
-                    '${airing?.airedEpisodes ?? showDetail.numberOfEpisodes}',
+                    '${progress.watched}/${progress.total}',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: Colors.grey,
                         ),
@@ -67,7 +68,7 @@ class EpisodesSection extends ConsumerWidget {
                   showId: showId,
                   season: season,
                   allSeasons: showDetail.seasons,
-                  airing: airing,
+                  airing: seasonAiring(showDetail, airing),
                   watchedEpisodes: watchedEpisodes,
                 )),
             const SizedBox(height: 16),
@@ -81,6 +82,13 @@ class EpisodesSection extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Tells the user that the episodes of a season to mark could not be loaded.
+void _showLoadFailure(ScaffoldMessengerState messenger) {
+  messenger.showSnackBar(const SnackBar(
+    content: Text("Couldn't load episodes. Check your connection."),
+  ));
 }
 
 /// The seasons before [seasonNumber] that have aired episodes left to watch,
@@ -127,6 +135,7 @@ class _SeasonTileState extends ConsumerState<_SeasonTile> {
   Future<void> _toggleSeason({required bool allWatched}) async {
     // Read everything up front: the screen may be left during an await.
     final notifier = ref.read(episodeWatchNotifierProvider);
+    final messenger = ScaffoldMessenger.of(context);
     final showId = widget.showId;
     final seasonNumber = widget.season.seasonNumber;
     final airing = widget.airing;
@@ -170,12 +179,15 @@ class _SeasonTileState extends ConsumerState<_SeasonTile> {
           false;
     }
 
+    var allLoaded = true;
     for (final number in [
       if (markPrevious) ...previous.map((s) => s.seasonNumber),
       seasonNumber,
     ]) {
-      await notifier.markAiredEpisodes(showId, number, airing);
+      final loaded = await notifier.markAiredEpisodes(showId, number, airing);
+      allLoaded = allLoaded && loaded;
     }
+    if (!allLoaded) _showLoadFailure(messenger);
   }
 
   @override
@@ -267,6 +279,7 @@ class _SeasonEpisodes extends ConsumerWidget {
   }) async {
     // Read everything up front: the screen may be left during an await.
     final notifier = ref.read(episodeWatchNotifierProvider);
+    final messenger = ScaffoldMessenger.of(context);
     final now = ref.read(clockProvider)();
 
     if (isWatched) {
@@ -339,16 +352,20 @@ class _SeasonEpisodes extends ConsumerWidget {
           false;
     }
 
+    var allLoaded = true;
     if (markPrevious) {
       for (final s in previous) {
-        await notifier.markAiredEpisodes(showId, s.seasonNumber, airing);
+        final loaded =
+            await notifier.markAiredEpisodes(showId, s.seasonNumber, airing);
+        allLoaded = allLoaded && loaded;
       }
-      await notifier.markAiredEpisodes(
+      final loaded = await notifier.markAiredEpisodes(
         showId,
         seasonNumber,
         airing,
         before: episode.episodeNumber,
       );
+      allLoaded = allLoaded && loaded;
     }
     // Marked on its own: an undated episode is not covered by bulk marking.
     await notifier.toggleEpisode(
@@ -358,6 +375,7 @@ class _SeasonEpisodes extends ConsumerWidget {
       true,
       runtime: episode.runtime,
     );
+    if (!allLoaded) _showLoadFailure(messenger);
   }
 
   @override

@@ -100,13 +100,20 @@ class EpisodeWatchNotifier {
 
   /// Marks as watched what [episodesToMark] selects in a season, so rows
   /// already watched are not rewritten.
-  Future<void> markAiredEpisodes(
+  ///
+  /// Returns false, having marked nothing, if the episodes can't be loaded.
+  Future<bool> markAiredEpisodes(
     int showId,
     int seasonNumber,
     AiringInfo? airing, {
     int? before,
   }) async {
-    final season = await _loadSeason(showId, seasonNumber);
+    final Season season;
+    try {
+      season = await _loadSeason(showId, seasonNumber);
+    } catch (_) {
+      return false;
+    }
     final episodes = episodesToMark(
       season,
       await _ref.read(watchedEpisodesProvider(showId).future),
@@ -114,7 +121,7 @@ class EpisodeWatchNotifier {
       _ref.read(clockProvider)(),
       before: before,
     );
-    if (episodes.isEmpty) return;
+    if (episodes.isEmpty) return true;
 
     await _ref.read(episodeWatchRepositoryProvider).markSeasonAsWatched(
       showId,
@@ -123,16 +130,26 @@ class EpisodeWatchNotifier {
       runtimes: {for (final e in episodes) e.episodeNumber: e.runtime},
     );
     _ref.read(episodeWatchRefreshProvider.notifier).state++;
+    return true;
   }
 
-  /// The season with its episodes. A cached one is used even if refetching it
-  /// has failed since.
+  /// The season with its episodes. A cached one is used if refetching it fails.
   Future<Season> _loadSeason(int showId, int seasonNumber) async {
     final provider =
         seasonDetailProvider((showId: showId, seasonNumber: seasonNumber));
     final cached = _ref.read(provider);
-    if (!cached.isLoading && cached.hasValue) return cached.requireValue;
-    return _ref.read(provider.future);
+    if (!cached.isLoading) {
+      if (cached.hasValue) return cached.requireValue;
+      // Nothing but an old failure: try again.
+      _ref.invalidate(provider);
+    }
+    try {
+      return await _ref.read(provider.future);
+    } catch (_) {
+      final previous = _ref.read(provider);
+      if (previous.hasValue) return previous.requireValue;
+      rethrow;
+    }
   }
 
   Future<void> markSeasonUnwatched(int showId, int seasonNumber) async {
@@ -147,26 +164,28 @@ final episodeWatchNotifierProvider = Provider<EpisodeWatchNotifier>((ref) {
   return EpisodeWatchNotifier(ref);
 });
 
-/// A TV show with its category and watched aired episode count.
+/// A TV show with its category and the counter to display for it.
 class CategorizedTvShow {
   const CategorizedTvShow({
     required this.item,
     required this.category,
     required this.watchedCount,
+    required this.totalCount,
   });
 
   final LibraryItem item;
   final TvShowCategory category;
   final int watchedCount;
+  final int totalCount;
 }
 
-/// Provider for the watched aired episode counts of all shows.
-final allWatchedAiredCountsProvider = FutureProvider<Map<int, int>>((ref) async {
+/// Provider for the watched episode counts of all shows.
+final allWatchedCountsProvider = FutureProvider<Map<int, WatchedCounts>>((ref) async {
   // The counts depend on the airing progress stored in the library.
   ref.watch(tvShowsRefreshProvider);
   ref.watch(episodeWatchRefreshProvider);
   final repository = ref.watch(episodeWatchRepositoryProvider);
-  return repository.getAllWatchedAiredCounts();
+  return repository.getAllWatchedCounts();
 });
 
 /// Provider that categorizes all TV shows in the library.
@@ -175,7 +194,7 @@ final categorizedTvShowsProvider = FutureProvider<Map<TvShowCategory, List<Categ
   ref.watch(episodeWatchRefreshProvider);
 
   final tvShowsAsync = ref.watch(tvShowsLibraryProvider);
-  final watchedCountsAsync = ref.watch(allWatchedAiredCountsProvider);
+  final watchedCountsAsync = ref.watch(allWatchedCountsProvider);
 
   final tvShows = tvShowsAsync.valueOrNull ?? [];
   final watchedCounts = watchedCountsAsync.valueOrNull ?? {};
@@ -187,18 +206,18 @@ final categorizedTvShowsProvider = FutureProvider<Map<TvShowCategory, List<Categ
   };
 
   for (final show in tvShows) {
-    final watchedCount = watchedCounts[show.tmdbId] ?? 0;
-    final category = categorizeShow(
-      watchedAired: watchedCount,
+    final progress = showProgress(
+      watchedCounts[show.tmdbId] ?? (aired: 0, all: 0),
       airedEpisodes: show.airedEpisodes,
       totalEpisodes: show.totalEpisodes ?? 0,
       isEnded: show.isEnded,
     );
 
-    categorized[category]!.add(CategorizedTvShow(
+    categorized[progress.category]!.add(CategorizedTvShow(
       item: show,
-      category: category,
-      watchedCount: watchedCount,
+      category: progress.category,
+      watchedCount: progress.watched,
+      totalCount: progress.total,
     ));
   }
 

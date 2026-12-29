@@ -45,6 +45,13 @@ enum TvShowCategory {
   completed,
 }
 
+/// Watched episodes of a show: those that have aired, and all of them.
+/// Specials are excluded, except from `aired` while airing is unknown.
+typedef WatchedCounts = ({int aired, int all});
+
+/// The category of a show, with the counter to display for it.
+typedef ShowProgress = ({TvShowCategory category, int watched, int total});
+
 bool _hasAired(String? airDate, DateTime now) =>
     parseAirDate(airDate) != null && !isFutureAirDate(airDate, now);
 
@@ -179,20 +186,56 @@ List<Episode> episodesToMark(
   }).toList();
 }
 
-/// Categorizes a show from the watched count among its aired episodes.
+/// How far [show] has aired, as its individual seasons should see it.
+///
+/// Once a show has ended with nothing scheduled, an undated episode is a gap in
+/// TMDb's data rather than an upcoming one, so airing is treated as unknown.
+AiringInfo? seasonAiring(TvShowDetail show, AiringInfo? info) =>
+    show.isEnded && show.nextEpisodeToAir == null ? null : info;
+
+/// Works out the category of a show and its watched/total counter.
 ///
 /// [airedEpisodes] is null when unknown, in which case all episodes count.
-TvShowCategory categorizeShow({
-  required int watchedAired,
+ShowProgress showProgress(
+  WatchedCounts watched, {
   required int? airedEpisodes,
   required int totalEpisodes,
   required bool isEnded,
 }) {
-  final target = airedEpisodes ?? totalEpisodes;
-  if (watchedAired == 0 || target == 0 || watchedAired < target) {
-    return TvShowCategory.watching;
+  // TMDb may lack dates for episodes of an old show: having watched them all
+  // settles it.
+  if (isEnded && totalEpisodes > 0 && watched.all >= totalEpisodes) {
+    return (
+      category: TvShowCategory.completed,
+      watched: watched.all,
+      total: totalEpisodes,
+    );
   }
-  return isEnded && target >= totalEpisodes
-      ? TvShowCategory.completed
-      : TvShowCategory.upToDate;
+
+  final target = airedEpisodes ?? totalEpisodes;
+  final TvShowCategory category;
+  if (watched.aired == 0 || target == 0 || watched.aired < target) {
+    category = TvShowCategory.watching;
+  } else if (isEnded && target >= totalEpisodes) {
+    category = TvShowCategory.completed;
+  } else {
+    category = TvShowCategory.upToDate;
+  }
+  return (category: category, watched: watched.aired, total: target);
 }
+
+/// [showProgress] from the show details and its [watched] episodes.
+ShowProgress showDetailProgress(
+  TvShowDetail show,
+  Set<(int, int)> watched,
+  AiringInfo? info,
+) =>
+    showProgress(
+      (
+        aired: watchedAiredCount(watched, info),
+        all: watchedAiredCount(watched, null),
+      ),
+      airedEpisodes: info?.airedEpisodes,
+      totalEpisodes: show.numberOfEpisodes,
+      isEnded: show.isEnded,
+    );

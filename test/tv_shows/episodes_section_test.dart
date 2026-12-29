@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:popcornd/features/tv_shows/data/models/tv_show_detail.dart';
+import 'package:popcornd/features/tv_shows/presentation/tv_show_providers.dart';
 import 'package:popcornd/features/tv_shows/presentation/widgets/episodes_section.dart';
 
 import 'fakes.dart';
@@ -41,7 +42,12 @@ void main() {
       );
 
   /// Serves a show made of [seasons], aired up to [last].
-  void serve(List<Season> seasons, {required (int, int) last}) {
+  void serve(
+    List<Season> seasons, {
+    required (int, int) last,
+    String status = 'Returning Series',
+    EpisodeToAir? next,
+  }) {
     tmdb.details[1] = TvShowDetail(
       id: 1,
       name: 'Show',
@@ -50,7 +56,8 @@ void main() {
       seasons: seasons,
       numberOfSeasons: seasons.length,
       numberOfEpisodes: seasons.fold(0, (sum, s) => sum + s.episodeCount),
-      status: 'Returning Series',
+      status: status,
+      nextEpisodeToAir: next,
       lastEpisodeToAir: EpisodeToAir(
         seasonNumber: last.$1,
         episodeNumber: last.$2,
@@ -204,6 +211,145 @@ void main() {
     await tap(tester, iconIn(tile('Season 1'), unchecked));
 
     expect(episodes.written, [(1, 1), (1, 3), (1, 4), (1, 5)]);
+    expect(episodes.runtimes,
+        {(1, 1): 42, (1, 3): 42, (1, 4): 42, (1, 5): 42});
+  });
+
+  group('ended show with undated later episodes', () {
+    final dated = seasonOf(1, [ep(1, 1, '2025-01-01'), ep(1, 2, '2025-01-08')]);
+    final undated = seasonOf(2, [ep(2, 1, null), ep(2, 2, null)]);
+    const all = {(1, 1), (1, 2), (2, 1), (2, 2)};
+
+    testWidgets('counts every episode once all are watched', (tester) async {
+      serve([dated, undated], last: (1, 2), status: 'Ended');
+      episodes.watched.addAll(all);
+      await pumpSection(tester);
+
+      expect(find.text('4/4'), findsOneWidget);
+      final season = tile('Season 2');
+      expect(textIn(season, '2/2 episodes'), findsOneWidget);
+      expect(iconIn(season, Icons.check_circle), findsOneWidget);
+    });
+
+    testWidgets('counts aired episodes only until then', (tester) async {
+      serve([dated, undated], last: (1, 2), status: 'Canceled');
+      episodes.watched.addAll({(1, 1), (1, 2)});
+      await pumpSection(tester);
+
+      expect(find.text('2/2'), findsOneWidget);
+      expect(textIn(tile('Season 2'), '0/2 episodes'), findsOneWidget);
+    });
+
+    testWidgets('an undated season can be marked, future episodes excepted',
+        (tester) async {
+      serve([
+        dated,
+        seasonOf(2, [ep(2, 1, null), ep(2, 2, null), ep(2, 3, '2027-01-05')]),
+      ], last: (1, 2), status: 'Ended');
+      episodes.watched.addAll({(1, 1), (1, 2)});
+      await pumpSection(tester);
+
+      await tap(tester, iconIn(tile('Season 2'), unchecked));
+      expect(episodes.written, [(2, 1), (2, 2)]);
+
+      await tap(tester, find.text('Season 2'));
+      expect(iconIn(episodeTile(2, 3), Icons.lock_outline), findsOneWidget);
+    });
+
+    testWidgets('"mark previous" covers undated seasons', (tester) async {
+      serve([dated, undated, seasonOf(3, [ep(3, 1, null)])],
+          last: (1, 2), status: 'Ended');
+      episodes.watched.addAll({(1, 1), (1, 2)});
+      await pumpSection(tester);
+      await tap(tester, find.text('Season 3'));
+
+      await tap(tester, iconIn(episodeTile(3, 1), unchecked));
+      expect(
+        find.text('You have 2 unwatched episodes in 1 previous season. '
+            'Mark them as watched too?'),
+        findsOneWidget,
+      );
+      await tap(tester, find.text('Yes, mark all'));
+
+      expect(episodes.written, [(2, 1), (2, 2), (3, 1)]);
+    });
+
+    testWidgets('undated seasons stay locked while an episode is scheduled',
+        (tester) async {
+      serve(
+        [dated, undated],
+        last: (1, 2),
+        status: 'Ended',
+        next: const EpisodeToAir(
+          seasonNumber: 2,
+          episodeNumber: 1,
+          airDate: '2027-01-05',
+        ),
+      );
+      await pumpSection(tester);
+
+      expect(iconIn(tile('Season 2'), Icons.lock_outline), findsOneWidget);
+    });
+  });
+
+  group('marking offline', () {
+    const message = "Couldn't load episodes. Check your connection.";
+
+    test('uses the episodes known before a failed refetch', () async {
+      serve([firstSeason()], last: (1, 5));
+      final container = ProviderContainer(
+        overrides: fakeOverrides(
+          library: FakeLibraryRepository([]),
+          tmdb: tmdb,
+          episodes: episodes,
+        ),
+      );
+      addTearDown(container.dispose);
+      final provider = seasonDetailProvider((showId: 1, seasonNumber: 1));
+      await container.read(provider.future);
+      final airing = await container.read(showAiringProvider(1).future);
+
+      tmdb.failSeasons = true;
+      container.invalidate(provider);
+      await container
+          .read(episodeWatchNotifierProvider)
+          .markAiredEpisodes(1, 1, airing);
+
+      expect(tmdb.seasonRequests, 2);
+      expect(episodes.written, [for (var n = 1; n <= 5; n++) (1, n)]);
+    });
+
+    testWidgets('says so and marks nothing when no episodes are known, then '
+        'works once back online', (tester) async {
+      serve([firstSeason()], last: (1, 5));
+      tmdb.failSeasons = true;
+      await pumpSection(tester);
+
+      await tap(tester, iconIn(tile('Season 1'), unchecked));
+      expect(find.text(message), findsOneWidget);
+      expect(episodes.written, isEmpty);
+
+      tmdb.failSeasons = false;
+      await tap(tester, iconIn(tile('Season 1'), unchecked));
+      expect(episodes.written, [for (var n = 1; n <= 5; n++) (1, n)]);
+    });
+
+    testWidgets('still marks the tapped episode when a previous season cannot '
+        'be loaded', (tester) async {
+      serve([
+        seasonOf(1, [ep(1, 1, '2025-01-01')]),
+        seasonOf(2, [ep(2, 1, '2026-01-01')]),
+      ], last: (2, 1));
+      await pumpSection(tester);
+      await tap(tester, find.text('Season 2'));
+      tmdb.failSeasons = true;
+
+      await tap(tester, iconIn(episodeTile(2, 1), unchecked));
+      await tap(tester, find.text('Yes, mark all'));
+
+      expect(find.text(message), findsOneWidget);
+      expect(episodes.written, [(2, 1)]);
+    });
   });
 
   testWidgets('marking previous seasons leaves watched rows alone',

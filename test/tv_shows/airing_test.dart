@@ -121,6 +121,16 @@ void main() {
       expect(computeAiring(_show(last: _toAir(0, 3)), now), isNull);
     });
 
+    test('special as last counts up to the inspected season', () {
+      final special = _show(last: _toAir(0, 3, '2026-12-24'));
+      final inspected = _season(2, 8, episodes: [
+        ..._episodes(2, 1, 5, '2026-12-01'),
+        ..._episodes(2, 6, 8, '2027-01-05'),
+      ]);
+      expectAiring(
+          computeAiring(special, now, inspected: inspected), 15, 2, 5);
+    });
+
     test('lagging next episode inspects its season', () {
       final lagging = _show(
         last: _toAir(2, 5, '2026-12-22'),
@@ -283,24 +293,57 @@ void main() {
     });
   });
 
-  test('categorizeShow', () {
-    TvShowCategory category(int watched, int? aired, int total, bool ended) {
-      return categorizeShow(
-        watchedAired: watched,
+  test('showProgress', () {
+    (TvShowCategory, int, int) progress(
+      int watchedAired,
+      int? aired,
+      int total, {
+      required bool ended,
+      int? watchedAll,
+    }) {
+      final result = showProgress(
+        (aired: watchedAired, all: watchedAll ?? watchedAired),
         airedEpisodes: aired,
         totalEpisodes: total,
         isEnded: ended,
       );
+      return (result.category, result.watched, result.total);
     }
 
-    expect(category(15, 15, 24, false), TvShowCategory.upToDate);
-    expect(category(14, 15, 24, false), TvShowCategory.watching);
-    expect(category(15, 15, 24, true), TvShowCategory.upToDate);
-    expect(category(24, 24, 24, true), TvShowCategory.completed);
-    expect(category(0, 0, 8, false), TvShowCategory.watching);
-    expect(category(0, 0, 0, true), TvShowCategory.watching);
-    expect(category(24, null, 24, true), TvShowCategory.completed);
-    expect(category(15, null, 24, false), TvShowCategory.watching);
+    const watching = TvShowCategory.watching;
+    const upToDate = TvShowCategory.upToDate;
+    const completed = TvShowCategory.completed;
+
+    expect(progress(15, 15, 24, ended: false), (upToDate, 15, 15));
+    expect(progress(14, 15, 24, ended: false), (watching, 14, 15));
+    expect(progress(15, 15, 24, ended: true), (upToDate, 15, 15));
+    expect(progress(24, 24, 24, ended: true), (completed, 24, 24));
+    expect(progress(0, 0, 8, ended: false), (watching, 0, 0));
+    expect(progress(0, 0, 0, ended: true), (watching, 0, 0));
+    expect(progress(24, null, 24, ended: true), (completed, 24, 24));
+    expect(progress(15, null, 24, ended: false), (watching, 15, 24));
+
+    // Ended, with episodes that are not known to have aired.
+    expect(progress(10, 10, 20, ended: true, watchedAll: 20),
+        (completed, 20, 20));
+    expect(progress(10, 10, 20, ended: true, watchedAll: 19),
+        (upToDate, 10, 10));
+    expect(progress(10, 10, 20, ended: false, watchedAll: 20),
+        (upToDate, 10, 10));
+  });
+
+  test('seasonAiring is unknown only for an ended show with nothing scheduled',
+      () {
+    final last = _toAir(2, 5, '2026-12-22');
+    final next = _toAir(3, 1, '2027-09-02');
+
+    expect(seasonAiring(_show(last: last, status: 'Ended'), info), isNull);
+    expect(seasonAiring(_show(last: last, status: 'Canceled'), info), isNull);
+    expect(
+      seasonAiring(_show(last: last, next: next, status: 'Ended'), info),
+      same(info),
+    );
+    expect(seasonAiring(_show(last: last), info), same(info));
   });
 
   group('fromJson', () {

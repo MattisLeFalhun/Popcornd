@@ -92,7 +92,8 @@ void main() {
         airing: _airedUpTo(2, 5, count: 15));
     await watch([(1, 1), (2, 5), (2, 6), (3, 1)]);
 
-    expect(await episodes.getAllWatchedAiredCounts(), {_showId: 2});
+    expect(await episodes.getAllWatchedCounts(),
+        {_showId: (aired: 2, all: 4)});
   });
 
   test('does not count specials once airing is known', () async {
@@ -100,19 +101,21 @@ void main() {
         airing: _airedUpTo(2, 5, count: 15));
     await watch([(0, 1), (1, 1)]);
 
-    expect(await episodes.getAllWatchedAiredCounts(), {_showId: 1});
+    expect(await episodes.getAllWatchedCounts(),
+        {_showId: (aired: 1, all: 1)});
   });
 
   test('counts everything when position is null', () async {
     await watch([(1, 1), (2, 5), (2, 6)]);
 
-    expect(await episodes.getAllWatchedAiredCounts(), {_showId: 3});
+    expect(await episodes.getAllWatchedCounts(),
+        {_showId: (aired: 3, all: 3)});
   });
 
   test('counts everything for a show missing from the library', () async {
     await episodes.markAsWatched(99, 1, 1);
 
-    expect(await episodes.getAllWatchedAiredCounts(), {99: 1});
+    expect(await episodes.getAllWatchedCounts(), {99: (aired: 1, all: 1)});
   });
 
   test('ignores the position of a movie sharing the show id', () async {
@@ -127,14 +130,16 @@ void main() {
     ));
     await watch([(1, 1), (1, 2)]);
 
-    expect(await episodes.getAllWatchedAiredCounts(), {_showId: 2});
+    expect(await episodes.getAllWatchedCounts(),
+        {_showId: (aired: 2, all: 2)});
   });
 
-  test('counts nothing when nothing has aired', () async {
+  test('counts nothing as aired when nothing has aired', () async {
     await library.updateTvShowInfo(_showId, 'Planned', 10,
         airing: _airedUpTo(0, 0, count: 0));
     await watch([(1, 1), (1, 2)]);
 
-    expect(await episodes.getAllWatchedAiredCounts(), isEmpty);
+    expect(await episodes.getAllWatchedCounts(),
+        {_showId: (aired: 0, all: 2)});
   });
 }

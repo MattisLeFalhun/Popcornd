@@ -439,22 +439,18 @@ class _TvShowProgressBar extends ConsumerWidget {
         if (!airingAsync.hasValue && !airingAsync.hasError) {
           return const SizedBox.shrink();
         }
-        final airing = airingAsync.valueOrNull;
-        final watchedCount = watchedAiredCount(
-            watchedEpisodesAsync.valueOrNull ?? {}, airing);
-        final category = categorizeShow(
-          watchedAired: watchedCount,
-          airedEpisodes: airing?.airedEpisodes,
-          totalEpisodes: showDetail.numberOfEpisodes,
-          isEnded: showDetail.isEnded,
+        final progress = showDetailProgress(
+          showDetail,
+          watchedEpisodesAsync.valueOrNull ?? {},
+          airingAsync.valueOrNull,
         );
 
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: TvProgressBar(
-            watchedCount: watchedCount,
-            totalCount: airing?.airedEpisodes ?? showDetail.numberOfEpisodes,
-            isEnded: category == TvShowCategory.completed,
+            watchedCount: progress.watched,
+            totalCount: progress.total,
+            isEnded: progress.category == TvShowCategory.completed,
             height: 6.0,
           ),
         );

@@ -130,6 +130,7 @@ class _TvShowSection extends StatelessWidget {
                   child: _TvShowCard(
                     item: show.item,
                     watchedCount: show.watchedCount,
+                    totalCount: show.totalCount,
                     category: show.category,
                     onTap: () {
                       context.push('/detail', extra: show.item.toMediaResult());
@@ -151,12 +152,14 @@ class _TvShowCard extends StatelessWidget {
   const _TvShowCard({
     required this.item,
     required this.watchedCount,
+    required this.totalCount,
     required this.category,
     required this.onTap,
   });
 
   final LibraryItem item;
   final int watchedCount;
+  final int totalCount;
   final TvShowCategory category;
   final VoidCallback onTap;
 
@@ -167,7 +170,7 @@ class _TvShowCard extends StatelessWidget {
       onTap: onTap,
       bottomOverlay: TvProgressBar(
         watchedCount: watchedCount,
-        totalCount: item.airedEpisodes ?? item.totalEpisodes ?? 0,
+        totalCount: totalCount,
         isEnded: category == TvShowCategory.completed,
       ),
     );

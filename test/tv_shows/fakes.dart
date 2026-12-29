@@ -161,16 +161,20 @@ class FakeTvShowRepository extends Fake implements TvShowRepository {
 
 class FakeEpisodeWatchRepository extends Fake
     implements EpisodeWatchRepository {
-  final counts = <int, int>{};
+  /// By show id.
+  final counts = <int, WatchedCounts>{};
 
   @override
-  Future<Map<int, int>> getAllWatchedAiredCounts() async => Map.of(counts);
+  Future<Map<int, WatchedCounts>> getAllWatchedCounts() async => Map.of(counts);
 
   /// Watched (season, episode) pairs, of a single show.
   final watched = <(int, int)>{};
 
   /// Every episode written, in order, so that rewrites show up.
   final written = <(int, int)>[];
+
+  /// The runtime last written for each episode.
+  final runtimes = <(int, int), int?>{};
 
   @override
   Future<Set<(int, int)>> getWatchedEpisodes(int showTmdbId) async =>
@@ -181,6 +185,7 @@ class FakeEpisodeWatchRepository extends Fake
       {int? runtime}) async {
     watched.add((seasonNumber, episodeNumber));
     written.add((seasonNumber, episodeNumber));
+    runtimes[(seasonNumber, episodeNumber)] = runtime;
   }
 
   @override
@@ -197,7 +202,8 @@ class FakeEpisodeWatchRepository extends Fake
     Map<int, int?>? runtimes,
   }) async {
     for (final number in episodeNumbers) {
-      await markAsWatched(showTmdbId, seasonNumber, number);
+      await markAsWatched(showTmdbId, seasonNumber, number,
+          runtime: runtimes?[number]);
     }
   }
 

@@ -108,14 +108,22 @@ void main() {
 
   testWidgets('progress bar of a caught-up show counts aired episodes, and is '
       'purple only once completed', (tester) async {
-    // Over, yet six of its episodes are still to air.
+    // Over, yet TMDb has no dates for its last six episodes.
     tmdb.details[1] = showDetail(1, aired: 4, status: 'Ended');
     episodes.watched.addAll({for (var n = 1; n <= 4; n++) (1, n)});
 
     await openScreen(tester);
     await tester.pumpAndSettle();
 
-    final bar = tester.widget<TvProgressBar>(find.byType(TvProgressBar));
+    var bar = tester.widget<TvProgressBar>(find.byType(TvProgressBar));
     expect((bar.watchedCount, bar.totalCount, bar.isEnded), (4, 4, false));
+
+    episodes.watched.addAll({for (var n = 5; n <= 10; n++) (1, n)});
+    container.read(episodeWatchRefreshProvider.notifier).state++;
+    await tester.pumpAndSettle();
+
+    bar = tester.widget<TvProgressBar>(find.byType(TvProgressBar));
+    expect((bar.watchedCount, bar.totalCount, bar.isEnded), (10, 10, true));
+    expect(find.text('10/10'), findsOneWidget);
   });
 }
