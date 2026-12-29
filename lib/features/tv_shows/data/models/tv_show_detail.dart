@@ -9,6 +9,8 @@ class TvShowDetail {
     required this.numberOfSeasons,
     required this.numberOfEpisodes,
     required this.status,
+    this.lastEpisodeToAir,
+    this.nextEpisodeToAir,
   });
 
   final int id;
@@ -22,6 +24,9 @@ class TvShowDetail {
   /// TMDb status: "Ended", "Returning Series", "Canceled", "In Production", etc.
   final String status;
 
+  final EpisodeToAir? lastEpisodeToAir;
+  final EpisodeToAir? nextEpisodeToAir;
+
   /// Whether the show has finished airing (Ended or Canceled).
   bool get isEnded => status == 'Ended' || status == 'Canceled';
 
@@ -31,6 +36,8 @@ class TvShowDetail {
             .where((s) => s.seasonNumber > 0) // Exclude "Specials" (season 0)
             .toList() ??
         [];
+    final last = json['last_episode_to_air'] as Map<String, dynamic>?;
+    final next = json['next_episode_to_air'] as Map<String, dynamic>?;
 
     return TvShowDetail(
       id: json['id'] as int,
@@ -41,6 +48,29 @@ class TvShowDetail {
       numberOfSeasons: json['number_of_seasons'] as int? ?? 0,
       numberOfEpisodes: json['number_of_episodes'] as int? ?? 0,
       status: json['status'] as String? ?? '',
+      lastEpisodeToAir: last == null ? null : EpisodeToAir.fromJson(last),
+      nextEpisodeToAir: next == null ? null : EpisodeToAir.fromJson(next),
+    );
+  }
+}
+
+/// The last aired or next scheduled episode of a show.
+class EpisodeToAir {
+  const EpisodeToAir({
+    required this.seasonNumber,
+    required this.episodeNumber,
+    this.airDate,
+  });
+
+  final int seasonNumber;
+  final int episodeNumber;
+  final String? airDate;
+
+  factory EpisodeToAir.fromJson(Map<String, dynamic> json) {
+    return EpisodeToAir(
+      seasonNumber: json['season_number'] as int,
+      episodeNumber: json['episode_number'] as int,
+      airDate: json['air_date'] as String?,
     );
   }
 }
@@ -54,6 +84,7 @@ class Season {
     required this.overview,
     required this.episodeCount,
     required this.posterPath,
+    this.airDate,
     this.episodes = const [],
   });
 
@@ -63,6 +94,7 @@ class Season {
   final String overview;
   final int episodeCount;
   final String? posterPath;
+  final String? airDate;
   final List<Episode> episodes;
 
   factory Season.fromJson(Map<String, dynamic> json) {
@@ -78,6 +110,7 @@ class Season {
       overview: json['overview'] as String? ?? '',
       episodeCount: json['episode_count'] as int? ?? 0,
       posterPath: json['poster_path'] as String?,
+      airDate: json['air_date'] as String?,
       episodes: episodesList,
     );
   }
@@ -91,6 +124,7 @@ class Season {
       overview: overview,
       episodeCount: episodeCount,
       posterPath: posterPath,
+      airDate: airDate,
       episodes: episodes,
     );
   }

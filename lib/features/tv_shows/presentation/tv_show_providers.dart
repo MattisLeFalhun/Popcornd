@@ -5,9 +5,12 @@ import '../../../core/network/tmdb_client.dart';
 import '../../library/data/models/library_item.dart';
 import '../../library/presentation/library_providers.dart'
     show tvShowsRefreshProvider, tvShowsLibraryProvider;
+import '../data/airing.dart';
 import '../data/episode_watch_repository.dart';
 import '../data/models/tv_show_detail.dart';
 import '../data/tv_show_repository.dart';
+
+export '../data/airing.dart' show TvShowCategory;
 
 /// Provider for the TV show repository.
 final tvShowRepositoryProvider = Provider<TvShowRepository>((ref) {
@@ -101,18 +104,6 @@ class EpisodeWatchNotifier {
 final episodeWatchNotifierProvider = Provider<EpisodeWatchNotifier>((ref) {
   return EpisodeWatchNotifier(ref);
 });
-
-/// Watch status category for a TV show.
-enum TvShowCategory {
-  /// In progress - watched < total episodes (orange bar)
-  watching,
-
-  /// Fully watched but show still airing (green bar)
-  upToDate,
-
-  /// Fully watched and show has ended (purple bar)
-  completed,
-}
 
 /// A TV show with its category and watched count.
 class CategorizedTvShow {
