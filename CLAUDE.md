@@ -195,6 +195,9 @@ Built:
   and cached data as they are.
 - **Profile tab**: shows total watch time stats for TV shows and movies,
   formatted as months/days/hours, with episode/movie counts.
+- **Android permissions**: `INTERNET` is declared in the `main` manifest, so
+  release builds can reach TMDb (Flutter's template only declares it for debug
+  and profile).
 - Unit and widget tests, without network access.
 
 **Not built yet**:
