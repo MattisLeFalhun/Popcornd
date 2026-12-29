@@ -31,6 +31,20 @@ Future<void> _createV1(Database db, int version) async {
   ''');
 }
 
+Future<void> _createV2(Database db, int version) async {
+  await _createV1(db, version);
+  await db.execute('''
+    CREATE TABLE watched_episodes (
+      id INTEGER PRIMARY KEY,
+      show_tmdb_id INTEGER NOT NULL,
+      season_number INTEGER NOT NULL,
+      episode_number INTEGER NOT NULL,
+      watched_at TEXT NOT NULL,
+      UNIQUE(show_tmdb_id, season_number, episode_number)
+    )
+  ''');
+}
+
 Future<void> _createV5(Database db, int version) async {
   await db.execute('''
     CREATE TABLE library (
@@ -167,12 +181,40 @@ void main() {
     final db = await open();
 
     expect(await db.getVersion(), 6);
-    expect(await libraryColumns(db), containsAll(_airingColumns));
     final row = (await db.query('library')).single;
-    for (final entry in _show.entries) {
-      expect(row[entry.key], entry.value, reason: entry.key);
-    }
+    // Exact columns: those of v1, then every one added since, empty.
+    expect(row, {
+      ..._show,
+      for (final column in [
+        'status',
+        'total_episodes',
+        'runtime',
+        'watched_at',
+        ..._airingColumns,
+      ])
+        column: null,
+    });
     expect(await db.query('watched_episodes'), isEmpty);
+  });
+
+  test('v2 to v6 keeps watched episodes, with an unknown runtime', () async {
+    final episodes = [
+      for (final number in [1, 2]) _episode(number, number)..remove('runtime'),
+    ];
+    await createOld(2, _createV2, (db) async {
+      await db.insert('library', _show);
+      for (final episode in episodes) {
+        await db.insert('watched_episodes', episode);
+      }
+    });
+
+    final db = await open();
+
+    expect(await db.getVersion(), 6);
+    expect((await db.query('library')).single['title'], 'Some Show');
+    expect(await db.query('watched_episodes', orderBy: 'id'), [
+      for (final episode in episodes) {...episode, 'runtime': null},
+    ]);
   });
 
   test('fresh install has the new columns', () async {
