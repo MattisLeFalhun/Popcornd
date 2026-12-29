@@ -9,29 +9,66 @@ class EpisodeWatchRepository {
 
   final AppDatabase _db;
 
+  /// Records that the user changed the show at [now], if it is in the library.
+  Future<void> _touchShow(
+    DatabaseExecutor db,
+    int showTmdbId,
+    String now,
+  ) async {
+    await db.update(
+      'library',
+      {'modified_at': now},
+      where: 'tmdb_id = ? AND media_type = ?',
+      whereArgs: [showTmdbId, 'tv'],
+    );
+  }
+
+  /// Deletes the matching watched episodes of a show. The show only counts as
+  /// changed if there were any.
+  Future<void> _unwatch(
+    int showTmdbId, {
+    required String where,
+    required List<Object?> whereArgs,
+  }) async {
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      final count = await txn.delete(
+        'watched_episodes',
+        where: 'show_tmdb_id = ? AND $where',
+        whereArgs: [showTmdbId, ...whereArgs],
+      );
+      if (count > 0) {
+        await _touchShow(txn, showTmdbId, DateTime.now().toIso8601String());
+      }
+    });
+  }
+
   /// Mark an episode as watched.
   Future<void> markAsWatched(int showTmdbId, int seasonNumber, int episodeNumber, {int? runtime}) async {
     final db = await _db.database;
-    await db.insert(
-      'watched_episodes',
-      {
-        'show_tmdb_id': showTmdbId,
-        'season_number': seasonNumber,
-        'episode_number': episodeNumber,
-        'watched_at': DateTime.now().toIso8601String(),
-        'runtime': runtime,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.insert(
+        'watched_episodes',
+        {
+          'show_tmdb_id': showTmdbId,
+          'season_number': seasonNumber,
+          'episode_number': episodeNumber,
+          'watched_at': now,
+          'runtime': runtime,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await _touchShow(txn, showTmdbId, now);
+    });
   }
 
   /// Mark an episode as not watched.
   Future<void> markAsUnwatched(int showTmdbId, int seasonNumber, int episodeNumber) async {
-    final db = await _db.database;
-    await db.delete(
-      'watched_episodes',
-      where: 'show_tmdb_id = ? AND season_number = ? AND episode_number = ?',
-      whereArgs: [showTmdbId, seasonNumber, episodeNumber],
+    await _unwatch(
+      showTmdbId,
+      where: 'season_number = ? AND episode_number = ?',
+      whereArgs: [seasonNumber, episodeNumber],
     );
   }
 
@@ -69,34 +106,36 @@ class EpisodeWatchRepository {
     List<int> episodeNumbers, {
     Map<int, int?>? runtimes,
   }) async {
+    if (episodeNumbers.isEmpty) return;
     final db = await _db.database;
-    final batch = db.batch();
     final now = DateTime.now().toIso8601String();
 
-    for (final episodeNumber in episodeNumbers) {
-      batch.insert(
-        'watched_episodes',
-        {
-          'show_tmdb_id': showTmdbId,
-          'season_number': seasonNumber,
-          'episode_number': episodeNumber,
-          'watched_at': now,
-          'runtime': runtimes?[episodeNumber],
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-
-    await batch.commit(noResult: true);
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final episodeNumber in episodeNumbers) {
+        batch.insert(
+          'watched_episodes',
+          {
+            'show_tmdb_id': showTmdbId,
+            'season_number': seasonNumber,
+            'episode_number': episodeNumber,
+            'watched_at': now,
+            'runtime': runtimes?[episodeNumber],
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+      await _touchShow(txn, showTmdbId, now);
+    });
   }
 
   /// Mark all episodes in a season as unwatched.
   Future<void> markSeasonAsUnwatched(int showTmdbId, int seasonNumber) async {
-    final db = await _db.database;
-    await db.delete(
-      'watched_episodes',
-      where: 'show_tmdb_id = ? AND season_number = ?',
-      whereArgs: [showTmdbId, seasonNumber],
+    await _unwatch(
+      showTmdbId,
+      where: 'season_number = ?',
+      whereArgs: [seasonNumber],
     );
   }
 

@@ -79,9 +79,10 @@ class LibraryRepository {
   /// Mark a movie as watched.
   Future<void> markMovieAsWatched(int tmdbId) async {
     final db = await _db.database;
+    final now = DateTime.now().toIso8601String();
     await db.update(
       'library',
-      {'watched_at': DateTime.now().toIso8601String()},
+      {'watched_at': now, 'modified_at': now},
       where: 'tmdb_id = ? AND media_type = ?',
       whereArgs: [tmdbId, 'movie'],
     );
@@ -92,8 +93,8 @@ class LibraryRepository {
     final db = await _db.database;
     await db.update(
       'library',
-      {'watched_at': null},
-      where: 'tmdb_id = ? AND media_type = ?',
+      {'watched_at': null, 'modified_at': DateTime.now().toIso8601String()},
+      where: 'tmdb_id = ? AND media_type = ? AND watched_at IS NOT NULL',
       whereArgs: [tmdbId, 'movie'],
     );
   }
