@@ -123,6 +123,8 @@ lib/
       media_poster_card.dart  — reusable poster tile (used by search, later by lists)
 test/
   widget_test.dart            — smoke test that the app boots
+docs/
+  solutions/                  — documented solutions to past problems (bugs, best practices), organized by category with YAML frontmatter (module, tags, problem_type)
 ```
 
 Convention going forward: each new feature gets its own folder under
