@@ -13,11 +13,15 @@ import 'models/tv_show_detail.dart';
 class AiringInfo {
   const AiringInfo({
     required this.airedEpisodes,
+    required this.airedInLastSeason,
     required this.lastSeason,
     required this.lastEpisode,
   });
 
   final int airedEpisodes;
+
+  /// Aired episodes of [lastSeason].
+  final int airedInLastSeason;
   final int lastSeason;
 
   /// Not capped to the season's episode count (some shows number episodes
@@ -53,12 +57,21 @@ int? seasonToInspect(TvShowDetail show, DateTime now) {
     return next.seasonNumber;
   }
 
-  if (show.lastEpisodeToAir?.seasonNumber != 0) return null;
+  final last = show.lastEpisodeToAir;
+  if (last == null) return null;
 
-  final aired = show.seasons
-      .where((s) => _hasAired(s.airDate, now))
-      .map((s) => s.seasonNumber);
-  return aired.isEmpty ? null : aired.reduce(max);
+  if (last.seasonNumber == 0) {
+    final aired = show.seasons
+        .where((s) => _hasAired(s.airDate, now))
+        .map((s) => s.seasonNumber);
+    return aired.isEmpty ? null : aired.reduce(max);
+  }
+
+  // Absolute numbering: only the episode list tells how many have aired.
+  final isAbsolute = show.seasons.any((s) =>
+      s.seasonNumber == last.seasonNumber &&
+      last.episodeNumber > s.episodeCount);
+  return isAbsolute ? last.seasonNumber : null;
 }
 
 /// Computes how far [show] has aired, or null if unknown.
@@ -70,31 +83,42 @@ AiringInfo? computeAiring(
   Season? inspected,
 }) {
   AiringInfo upTo(int season, int episode) {
-    var count = 0;
+    var earlier = 0;
+    var inLast = 0;
     for (final s in show.seasons) {
       if (s.seasonNumber < season) {
-        count += s.episodeCount;
+        earlier += s.episodeCount;
       } else if (s.seasonNumber == season) {
-        count += min(episode, s.episodeCount);
+        inLast = inspected?.seasonNumber == season &&
+                inspected!.episodes.isNotEmpty
+            ? inspected.episodes.where((e) => e.episodeNumber <= episode).length
+            : min(episode, s.episodeCount);
       }
     }
     return AiringInfo(
-      airedEpisodes: count,
+      airedEpisodes: earlier + inLast,
+      airedInLastSeason: inLast,
       lastSeason: season,
       lastEpisode: episode,
     );
   }
+
+  final last = show.lastEpisodeToAir;
 
   if (inspected != null) {
     final aired = inspected.episodes
         .where((e) => _hasAired(e.airDate, now))
         .map((e) => e.episodeNumber);
     if (aired.isNotEmpty) {
-      return upTo(inspected.seasonNumber, aired.reduce(max));
+      var position = aired.reduce(max);
+      // The last aired episode may be undated in the season details.
+      if (last != null && last.seasonNumber == inspected.seasonNumber) {
+        position = max(position, last.episodeNumber);
+      }
+      return upTo(inspected.seasonNumber, position);
     }
   }
 
-  final last = show.lastEpisodeToAir;
   if (last != null && last.seasonNumber > 0) {
     return upTo(last.seasonNumber, last.episodeNumber);
   }
@@ -102,7 +126,12 @@ AiringInfo? computeAiring(
   if (show.isEnded || show.seasons.any((s) => _hasAired(s.airDate, now))) {
     return null;
   }
-  return const AiringInfo(airedEpisodes: 0, lastSeason: 0, lastEpisode: 0);
+  return const AiringInfo(
+    airedEpisodes: 0,
+    airedInLastSeason: 0,
+    lastSeason: 0,
+    lastEpisode: 0,
+  );
 }
 
 /// Number of aired episodes in [season]; all of them if [info] is unknown.
@@ -111,7 +140,7 @@ int airedInSeason(Season season, AiringInfo? info) {
     return season.episodeCount;
   }
   if (season.seasonNumber > info.lastSeason) return 0;
-  return min(info.lastEpisode, season.episodeCount);
+  return info.airedInLastSeason;
 }
 
 /// Number of [watched] episodes that have aired, excluding specials.

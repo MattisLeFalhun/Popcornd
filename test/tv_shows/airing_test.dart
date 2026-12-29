@@ -33,6 +33,11 @@ Episode _episode(int season, int number, [String? airDate]) {
   );
 }
 
+/// Episodes [from]..[to] of a season, all dated [airDate].
+List<Episode> _episodes(int season, int from, int to, [String? airDate]) {
+  return [for (var n = from; n <= to; n++) _episode(season, n, airDate)];
+}
+
 EpisodeToAir _toAir(int season, int episode, [String? airDate]) {
   return EpisodeToAir(
     seasonNumber: season,
@@ -70,7 +75,12 @@ TvShowDetail _show({
 void main() {
   final now = DateTime(2026, 12, 29, 15);
   final show = _show(last: _toAir(2, 5, '2026-12-22'));
-  const info = AiringInfo(airedEpisodes: 15, lastSeason: 2, lastEpisode: 5);
+  const info = AiringInfo(
+    airedEpisodes: 15,
+    airedInLastSeason: 5,
+    lastSeason: 2,
+    lastEpisode: 5,
+  );
 
   void expectAiring(AiringInfo? actual, int aired, int season, int episode) {
     expect(actual, isNotNull);
@@ -119,6 +129,7 @@ void main() {
       expect(seasonToInspect(lagging, now), 2);
 
       final inspected = _season(2, 8, episodes: [
+        ..._episodes(2, 1, 5, '2026-12-01'),
         _episode(2, 6, '2026-12-29'),
         _episode(2, 7, '2026-12-29'),
         _episode(2, 8, '2027-01-05'),
@@ -133,11 +144,60 @@ void main() {
 
     test('inspected season with nothing aired falls back to last', () {
       final inspected = _season(2, 8, episodes: [
+        ..._episodes(2, 1, 5),
         _episode(2, 6),
         _episode(2, 7, '2027-01-05'),
       ]);
       expectAiring(computeAiring(show, now, inspected: inspected), 15, 2, 5);
     });
+  });
+
+  group('absolute numbering in an ongoing season', () {
+    final absolute = _show(
+      seasons: [
+        _season(1, 1070, airDate: '1999-10-20'),
+        _season(2, 12, airDate: '2026-11-01'),
+      ],
+      last: _toAir(2, 1075, '2026-12-27'),
+    );
+    final inspected = _season(2, 12, episodes: [
+      ..._episodes(2, 1071, 1075, '2026-12-01'),
+      ..._episodes(2, 1076, 1082, '2027-01-05'),
+    ]);
+
+    test('inspects the last season', () {
+      expect(seasonToInspect(absolute, now), 2);
+    });
+
+    test('counts only the episodes up to the position', () {
+      final actual = computeAiring(absolute, now, inspected: inspected)!;
+      expectAiring(actual, 1075, 2, 1075);
+      expect(actual.airedInLastSeason, 5);
+      expect(airedInSeason(inspected, actual), 5);
+    });
+
+    test('counts undated episodes up to the last aired one', () {
+      final undated = _season(2, 12, episodes: _episodes(2, 1071, 1082));
+      final actual = computeAiring(absolute, now, inspected: undated)!;
+      expectAiring(actual, 1075, 2, 1075);
+      expect(actual.airedInLastSeason, 5);
+    });
+  });
+
+  test('inspected season never moves behind the last aired episode', () {
+    final inspected = _season(2, 8, episodes: [
+      ..._episodes(2, 1, 4, '2026-12-01'),
+      _episode(2, 5),
+    ]);
+    final actual = computeAiring(show, now, inspected: inspected)!;
+    expectAiring(actual, 15, 2, 5);
+    expect(actual.airedInLastSeason, 5);
+  });
+
+  test('inspected season without episodes falls back to the cap', () {
+    final actual = computeAiring(show, now, inspected: _season(2, 8))!;
+    expectAiring(actual, 15, 2, 5);
+    expect(actual.airedInLastSeason, 5);
   });
 
   group('seasonToInspect', () {
@@ -201,6 +261,11 @@ void main() {
         numbers(episodesToMark(season, {(2, 1)}, info, now)),
         [2, 3, 4, 5],
       );
+    });
+
+    test('includes a dated, aired episode past the position', () {
+      final ahead = _season(2, 8, episodes: _episodes(2, 6, 6, '2026-12-28'));
+      expect(numbers(episodesToMark(ahead, {}, info, now)), [6]);
     });
 
     test('before', () {
