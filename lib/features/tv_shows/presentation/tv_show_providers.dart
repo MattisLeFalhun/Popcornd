@@ -36,6 +36,30 @@ final seasonDetailProvider = FutureProvider.family<Season, ({int showId, int sea
   },
 );
 
+/// The current time, overridable in tests.
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// How far a show has aired, or null if unknown.
+final showAiringProvider = FutureProvider.family<AiringInfo?, int>(
+  (ref, showId) async {
+    final clock = ref.watch(clockProvider);
+    final show = await ref.watch(tvShowDetailProvider(showId).future);
+    final now = clock();
+
+    Season? inspected;
+    final seasonNumber = seasonToInspect(show, now);
+    if (seasonNumber != null) {
+      try {
+        inspected = await ref.watch(seasonDetailProvider(
+            (showId: showId, seasonNumber: seasonNumber)).future);
+      } catch (_) {
+        // The show details alone give a good enough answer.
+      }
+    }
+    return computeAiring(show, now, inspected: inspected);
+  },
+);
+
 /// Provider for watched episodes of a show.
 /// Returns a set of (seasonNumber, episodeNumber) tuples.
 final watchedEpisodesProvider = FutureProvider.family<Set<(int, int)>, int>(
@@ -105,7 +129,7 @@ final episodeWatchNotifierProvider = Provider<EpisodeWatchNotifier>((ref) {
   return EpisodeWatchNotifier(ref);
 });
 
-/// A TV show with its category and watched count.
+/// A TV show with its category and watched aired episode count.
 class CategorizedTvShow {
   const CategorizedTvShow({
     required this.item,
@@ -118,11 +142,13 @@ class CategorizedTvShow {
   final int watchedCount;
 }
 
-/// Provider for all watched counts across all shows.
-final allWatchedCountsProvider = FutureProvider<Map<int, int>>((ref) async {
+/// Provider for the watched aired episode counts of all shows.
+final allWatchedAiredCountsProvider = FutureProvider<Map<int, int>>((ref) async {
+  // The counts depend on the airing progress stored in the library.
+  ref.watch(tvShowsRefreshProvider);
   ref.watch(episodeWatchRefreshProvider);
   final repository = ref.watch(episodeWatchRepositoryProvider);
-  return repository.getAllWatchedCounts();
+  return repository.getAllWatchedAiredCounts();
 });
 
 /// Provider that categorizes all TV shows in the library.
@@ -131,7 +157,7 @@ final categorizedTvShowsProvider = FutureProvider<Map<TvShowCategory, List<Categ
   ref.watch(episodeWatchRefreshProvider);
 
   final tvShowsAsync = ref.watch(tvShowsLibraryProvider);
-  final watchedCountsAsync = ref.watch(allWatchedCountsProvider);
+  final watchedCountsAsync = ref.watch(allWatchedAiredCountsProvider);
 
   final tvShows = tvShowsAsync.valueOrNull ?? [];
   final watchedCounts = watchedCountsAsync.valueOrNull ?? {};
@@ -144,17 +170,12 @@ final categorizedTvShowsProvider = FutureProvider<Map<TvShowCategory, List<Categ
 
   for (final show in tvShows) {
     final watchedCount = watchedCounts[show.tmdbId] ?? 0;
-    final totalCount = show.totalEpisodes ?? 0;
-    final isFullyWatched = totalCount > 0 && watchedCount >= totalCount;
-
-    final TvShowCategory category;
-    if (!isFullyWatched) {
-      category = TvShowCategory.watching;
-    } else if (show.isEnded) {
-      category = TvShowCategory.completed;
-    } else {
-      category = TvShowCategory.upToDate;
-    }
+    final category = categorizeShow(
+      watchedAired: watchedCount,
+      airedEpisodes: show.airedEpisodes,
+      totalEpisodes: show.totalEpisodes ?? 0,
+      isEnded: show.isEnded,
+    );
 
     categorized[category]!.add(CategorizedTvShow(
       item: show,

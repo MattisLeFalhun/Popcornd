@@ -6,7 +6,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/network/tmdb_client.dart';
 import '../../movies/data/movie_repository.dart';
 import '../../search/data/models/media_result.dart';
-import '../../tv_shows/presentation/tv_show_providers.dart';
+import '../../tv_shows/presentation/tv_show_refresher.dart';
 import '../data/library_repository.dart';
 import '../data/models/library_item.dart';
 
@@ -82,22 +82,14 @@ class LibraryNotifier {
     return success;
   }
 
-  /// Fetches runtime/status from TMDb and updates the library record.
+  /// Fetches runtime/status/airing from TMDb and updates the library record.
   /// Runs in background - does not block the UI.
   Future<void> _fetchAndUpdateDetails(MediaResult media) async {
     final repository = _ref.read(libraryRepositoryProvider);
 
     try {
       if (media.mediaType == MediaType.tvShow) {
-        final tvShowRepo = _ref.read(tvShowRepositoryProvider);
-        final detail = await tvShowRepo.getTvShowDetail(media.id);
-        await repository.updateTvShowInfo(
-          media.id,
-          detail.status,
-          detail.numberOfEpisodes,
-        );
-        // Refresh to show updated status/episode count in progress bars
-        _refreshForType(MediaType.tvShow);
+        await _ref.read(tvShowRefresherProvider).refreshShow(media.id);
       } else if (media.mediaType == MediaType.movie) {
         final movieRepo = _ref.read(movieRepositoryProvider);
         final detail = await movieRepo.getMovieDetail(media.id);

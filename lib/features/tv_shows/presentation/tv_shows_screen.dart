@@ -19,6 +19,8 @@ class TvShowsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('My TV Shows')),
       body: categorizedAsync.when(
+        // Background refreshes must not flash the spinner.
+        skipLoadingOnReload: true,
         data: (categorized) {
           final watching = categorized[TvShowCategory.watching] ?? [];
           final upToDate = categorized[TvShowCategory.upToDate] ?? [];
@@ -128,6 +130,7 @@ class _TvShowSection extends StatelessWidget {
                   child: _TvShowCard(
                     item: show.item,
                     watchedCount: show.watchedCount,
+                    category: show.category,
                     onTap: () {
                       context.push('/detail', extra: show.item.toMediaResult());
                     },
@@ -148,25 +151,24 @@ class _TvShowCard extends StatelessWidget {
   const _TvShowCard({
     required this.item,
     required this.watchedCount,
+    required this.category,
     required this.onTap,
   });
 
   final LibraryItem item;
   final int watchedCount;
+  final TvShowCategory category;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final totalCount = item.totalEpisodes ?? 0;
-    final isEnded = item.isEnded;
-
     return MediaPosterCard(
       result: item.toMediaResult(),
       onTap: onTap,
       bottomOverlay: TvProgressBar(
         watchedCount: watchedCount,
-        totalCount: totalCount,
-        isEnded: isEnded,
+        totalCount: item.airedEpisodes ?? item.totalEpisodes ?? 0,
+        isEnded: category == TvShowCategory.completed,
       ),
     );
   }
