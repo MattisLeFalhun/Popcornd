@@ -247,6 +247,7 @@ class _SeasonTileState extends ConsumerState<_SeasonTile> {
             seasonNumber: widget.season.seasonNumber,
             allSeasons: widget.allSeasons,
             airing: widget.airing,
+            seasonHasAired: hasAired,
             watchedEpisodes: widget.watchedEpisodes,
           ),
       ],
@@ -261,6 +262,7 @@ class _SeasonEpisodes extends ConsumerWidget {
     required this.seasonNumber,
     required this.allSeasons,
     required this.airing,
+    required this.seasonHasAired,
     required this.watchedEpisodes,
   });
 
@@ -268,6 +270,9 @@ class _SeasonEpisodes extends ConsumerWidget {
   final int seasonNumber;
   final List<Season> allSeasons;
   final AiringInfo? airing;
+
+  /// Whether any episode of the season has aired.
+  final bool seasonHasAired;
   final Set<(int, int)> watchedEpisodes;
 
   Future<void> _toggleEpisode(
@@ -395,10 +400,13 @@ class _SeasonEpisodes extends ConsumerWidget {
               (seasonNumber, episode.episodeNumber),
             );
             final isFuture = isFutureAirDate(episode.airDate, now);
+            // TMDb often has no dates yet for the episodes of a coming season.
+            final isLocked = isFuture ||
+                (!seasonHasAired && parseAirDate(episode.airDate) == null);
 
             return ListTile(
               contentPadding: const EdgeInsets.only(left: 72, right: 16),
-              leading: isFuture && !isWatched
+              leading: isLocked && !isWatched
                   ? const Icon(Icons.lock_outline, color: Colors.grey, size: 24)
                   : GestureDetector(
                       onTap: () => _toggleEpisode(

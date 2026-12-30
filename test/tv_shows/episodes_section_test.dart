@@ -202,6 +202,40 @@ void main() {
     expect(episodeTile(2, 1), findsOneWidget);
   });
 
+  testWidgets('undated episodes of an unaired season are locked',
+      (tester) async {
+    serve([
+      firstSeason(const []),
+      seasonOf(2, [ep(2, 1, null), ep(2, 2, '')]),
+    ], last: (1, 5));
+    await pumpSection(tester);
+    await tap(tester, find.text('Season 2'));
+
+    for (final number in [1, 2]) {
+      final episode = episodeTile(2, number);
+      expect(iconIn(episode, unchecked), findsNothing);
+      await tap(tester, iconIn(episode, Icons.lock_outline));
+    }
+    expect(episodes.written, isEmpty);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('already marked undated episode of an unaired season can be '
+      'unmarked', (tester) async {
+    serve([
+      firstSeason(const []),
+      seasonOf(2, [ep(2, 1, null)]),
+    ], last: (1, 5));
+    episodes.watched.add((2, 1));
+    await pumpSection(tester);
+    await tap(tester, find.text('Season 2'));
+
+    await tap(tester, iconIn(episodeTile(2, 1), Icons.check_circle));
+
+    expect(episodes.watched, isEmpty);
+    expect(iconIn(episodeTile(2, 1), Icons.lock_outline), findsOneWidget);
+  });
+
   testWidgets('marking a season marks only unwatched aired episodes',
       (tester) async {
     serve([firstSeason(['2027-01-05', null])], last: (1, 5));

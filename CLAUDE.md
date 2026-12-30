@@ -190,8 +190,9 @@ Built:
 - **Upcoming episodes**: an episode airing after today (device's local date)
   shows its date and a lock, and cannot be marked as watched; one already
   marked can still be unmarked. A season with nothing aired is greyed out and
-  locked, with "Coming <date>" when its date is in the future. Dates read
-  `Mar 14, 2027`.
+  locked, with "Coming <date>" when its date is in the future; its undated
+  episodes are locked too (in a partly aired season, undated episodes can be
+  marked individually). Dates read `Mar 14, 2027`.
 - **Episode tracking**: mark individual episodes or entire seasons as watched.
   Dialog prompts to mark previous unwatched episodes/seasons when marking later
   ones. Episode runtime stored for watch time calculation. Bulk marking goes
